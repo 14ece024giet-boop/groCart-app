@@ -39,7 +39,7 @@ export default function SellerInventoryScreen() {
     setIsLoading(true);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch(`${BASE_URL}/Product/get-products?take=200`, { headers });
+      const res = await fetch(`${BASE_URL}/Product?Take=200`, { headers });
       const data = await res.json();
       if (data && data.success && data.data) {
         setProducts(data.data);

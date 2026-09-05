@@ -12,7 +12,6 @@ import {
   SafeAreaView,
   KeyboardAvoidingView,
   Platform,
-  FlatList,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { BASE_URL, getAuthHeaders, resolveImageUrl } from '../../Utility/apiConfig';
@@ -40,7 +39,6 @@ export default function SellerAddProductScreen() {
   const [discountPrice, setDiscountPrice] = useState('');
   const [stockQuantity, setStockQuantity] = useState('50');
 
-  // Smart Search: Handles both Barcode (numeric) and Product Name (text)
   const handleSmartSearch = async () => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -56,7 +54,7 @@ export default function SellerAddProductScreen() {
 
     try {
       if (isBarcode) {
-        // 1. Direct Barcode Lookup
+        // 1. Direct Barcode Lookup via Open Food Facts
         const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${trimmed}.json`);
         const data = await res.json();
 
@@ -82,38 +80,46 @@ export default function SellerAddProductScreen() {
         }
       } else {
         // 2. Search by Product Name (GroCart Catalog + Open Food Facts)
-        const headers = await getAuthHeaders();
-        const grocartRes = await fetch(`${BASE_URL}/Product/get-products?search=${encodeURIComponent(trimmed)}&take=10`, { headers });
-        const grocartData = await grocartRes.json();
-
         let results: any[] = [];
-        if (grocartData && grocartData.success && grocartData.data && grocartData.data.length > 0) {
-          results = grocartData.data.map((item: any) => ({
-            name: item.name,
-            brandName: item.brandName || 'Generic',
-            categoryName: item.categoryName || 'Groceries',
-            unitSize: item.unitSize || '1 Unit',
-            imageUrl: item.imageUrl,
-            price: item.price,
-            discountPrice: item.discountPrice,
-            description: item.description || '',
-          }));
+        try {
+          const headers = await getAuthHeaders();
+          const grocartRes = await fetch(`${BASE_URL}/Product?SearchTerm=${encodeURIComponent(trimmed)}&Take=10`, { headers });
+          const grocartData = await grocartRes.json();
+
+          if (grocartData && grocartData.success && grocartData.data && grocartData.data.length > 0) {
+            results = grocartData.data.map((item: any) => ({
+              name: item.name,
+              brandName: item.brandName || 'Generic',
+              categoryName: item.categoryName || 'Groceries',
+              unitSize: item.unitSize || '1 Unit',
+              imageUrl: item.imageUrl,
+              price: item.price,
+              discountPrice: item.discountPrice,
+              description: item.description || '',
+            }));
+          }
+        } catch (e) {
+          console.log('GroCart search notice:', e);
         }
 
-        // Also query Open Food Facts Text Search
-        const offRes = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(trimmed)}&search_simple=1&action=process&json=1&page_size=10`);
-        const offData = await offRes.json();
+        // Open Food Facts Text Search
+        try {
+          const offRes = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(trimmed)}&search_simple=1&action=process&json=1&page_size=8`);
+          const offData = await offRes.json();
 
-        if (offData && offData.products && offData.products.length > 0) {
-          const offItems = offData.products.slice(0, 8).map((p: any) => ({
-            name: p.product_name_en || p.product_name || trimmed,
-            brandName: p.brands?.split(',')[0]?.trim() || 'Generic',
-            categoryName: p.categories?.split(',')[0]?.trim() || 'Groceries',
-            unitSize: p.quantity || '1 Unit',
-            imageUrl: p.image_front_url || p.image_url || p.image_small_url || '',
-            description: `${p.product_name} by ${p.brands}`,
-          }));
-          results = [...results, ...offItems];
+          if (offData && offData.products && offData.products.length > 0) {
+            const offItems = offData.products.slice(0, 6).map((p: any) => ({
+              name: p.product_name_en || p.product_name || trimmed,
+              brandName: p.brands?.split(',')[0]?.trim() || 'Generic',
+              categoryName: p.categories?.split(',')[0]?.trim() || 'Groceries',
+              unitSize: p.quantity || '1 Unit',
+              imageUrl: p.image_front_url || p.image_url || p.image_small_url || '',
+              description: `${p.product_name} by ${p.brands}`,
+            }));
+            results = [...results, ...offItems];
+          }
+        } catch (e) {
+          console.log('OFF search notice:', e);
         }
 
         if (results.length > 0) {
@@ -179,7 +185,7 @@ export default function SellerAddProductScreen() {
         imageUrl: selectedProduct.imageUrl || '',
       };
 
-      const response = await fetch(`${BASE_URL}/Product/create`, {
+      const response = await fetch(`${BASE_URL}/Product`, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
@@ -191,7 +197,7 @@ export default function SellerAddProductScreen() {
           { text: 'OK', onPress: () => navigation.goBack() },
         ]);
       } else {
-        Alert.alert('Notice', resJson.message || 'Product published successfully!');
+        Alert.alert('Product Saved', resJson.message || 'Product published successfully!');
         navigation.goBack();
       }
     } catch (err: any) {
@@ -238,7 +244,7 @@ export default function SellerAddProductScreen() {
               </TouchableOpacity>
             </View>
             <Text style={styles.helpText}>
-              ?? Types barcode or product title &rarr; auto-fetches HD photo & details!
+              ?? Type any product name or barcode &rarr; auto-fetches HD photo & details!
             </Text>
           </View>
 
