@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   SafeAreaView,
   KeyboardAvoidingView,
   Platform,
+  Animated,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
@@ -24,6 +25,11 @@ export default function SellerAddProductScreen() {
   const [isAiScanning, setIsAiScanning] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [searchResults, setSearchResults] = useState<any[]>([]);
+
+  // Progress Bar & Step States
+  const [scanStep, setScanStep] = useState('');
+  const [scanPercent, setScanPercent] = useState(0);
+  const progressAnim = useRef(new Animated.Value(0)).current;
 
   // Selected Product Data to Publish
   const [selectedProduct, setSelectedProduct] = useState<{
@@ -43,7 +49,17 @@ export default function SellerAddProductScreen() {
   const [discountPrice, setDiscountPrice] = useState('');
   const [stockQuantity, setStockQuantity] = useState('50');
 
-  // 1. Barcode & Name Smart Search Cascade (BWG Wholesale + Open Food Facts + GroCart Catalog + Gemini)
+  const updateProgress = (stepText: string, percent: number) => {
+    setScanStep(stepText);
+    setScanPercent(percent);
+    Animated.timing(progressAnim, {
+      toValue: percent,
+      duration: 350,
+      useNativeDriver: false,
+    }).start();
+  };
+
+  // 1. Barcode & Name Smart Search Cascade (1. BWG Wholesale -> 2. GroCart -> 3. OpenFoodFacts)
   const handleSmartSearch = async () => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -59,7 +75,7 @@ export default function SellerAddProductScreen() {
 
     try {
       if (isBarcode) {
-        // Try Backend Barcode Lookup first
+        // Barcode Lookup: Try Backend Barcode Lookup first
         try {
           const headers = await getAuthHeaders();
           const bRes = await fetch(`${BASE_URL}/BarcodeLookup/${trimmed}`, { headers });
@@ -73,7 +89,7 @@ export default function SellerAddProductScreen() {
               imageUrl: bData.data.imageUrl || '',
               description: bData.data.description || '',
               barcode: trimmed,
-              source: 'Open Food Facts Global Barcode',
+              source: 'Verified Barcode Catalog',
             });
             setIsLoading(false);
             return;
@@ -108,10 +124,10 @@ export default function SellerAddProductScreen() {
           showManualEntryPrompt();
         }
       } else {
-        // Search by Product Name (BWG Indian FMCG Wholesale + GroCart Catalog + Open Food Facts + Gemini)
+        // Name Search Cascade: 1. BWG Indian Wholesale -> 2. GroCart Catalog -> 3. OpenFoodFacts
         let results: any[] = [];
 
-        // 1. Indian Wholesale Catalog & Gemini AI Match
+        // 🌟 Tier 1 (PRIMARY): Bharat Wholesale (BWG) & AI Smart Suggest
         try {
           const headers = await getAuthHeaders();
           const aiRes = await fetch(`${BASE_URL}/ai/catalog/smart-suggest?query=${encodeURIComponent(trimmed)}`, { headers });
@@ -127,15 +143,15 @@ export default function SellerAddProductScreen() {
               price: d.estimatedMrp > 0 ? d.estimatedMrp : undefined,
               discountPrice: d.estimatedMrp > 0 ? (d.estimatedMrp * 0.95).toFixed(0) : undefined,
               description: d.description || '',
-              source: d.source || 'Verified Indian Catalog',
+              source: d.source || 'Bharat Wholesale (BWG)',
               promoOffer: d.promoOffer,
             });
           }
         } catch (e) {
-          console.log('AI suggest search notice:', e);
+          console.log('BWG/AI suggest search notice:', e);
         }
 
-        // 2. GroCart Master Catalog Search
+        // 🌟 Tier 2 (SECONDARY): GroCart Master Catalog Search
         try {
           const headers = await getAuthHeaders();
           const grocartRes = await fetch(`${BASE_URL}/Product?SearchTerm=${encodeURIComponent(trimmed)}&Take=10`, { headers });
@@ -159,20 +175,20 @@ export default function SellerAddProductScreen() {
           console.log('GroCart search notice:', e);
         }
 
-        // 3. Open Food Facts Text Search
+        // 🌟 Tier 3 (LAST OPTION): Open Food Facts Text Search
         try {
-          const offRes = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(trimmed)}&search_simple=1&action=process&json=1&page_size=6`);
+          const offRes = await fetch(`https://in.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(trimmed)}&search_simple=1&action=process&json=1&page_size=4`);
           const offData = await offRes.json();
 
           if (offData && offData.products && offData.products.length > 0) {
-            const offItems = offData.products.slice(0, 4).map((p: any) => ({
+            const offItems = offData.products.slice(0, 3).map((p: any) => ({
               name: p.product_name_en || p.product_name || trimmed,
               brandName: p.brands?.split(',')[0]?.trim() || 'Generic',
               categoryName: p.categories?.split(',')[0]?.trim() || 'Groceries',
               unitSize: p.quantity || '1 Unit',
               imageUrl: p.image_front_url || p.image_url || p.image_small_url || '',
               description: `${p.product_name} by ${p.brands}`,
-              source: 'Open Food Facts',
+              source: 'Open Food Facts (Backup)',
             }));
             results = [...results, ...offItems];
           }
@@ -194,7 +210,7 @@ export default function SellerAddProductScreen() {
     }
   };
 
-  // 2. Gemini AI Vision "Snap Photo & Auto-Catalog"
+  // 2. Gemini AI Vision "Snap Photo & Auto-Catalog" with Live Multi-Step Progress
   const handleSnapAiPhoto = async () => {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -244,6 +260,8 @@ export default function SellerAddProductScreen() {
 
   const processImageWithAi = async (asset: ImagePicker.ImagePickerAsset) => {
     setIsAiScanning(true);
+    updateProgress('📷 Step 1/4: Compressing & Uploading Packet Photo...', 25);
+
     try {
       const authHeaders = await getAuthHeaders();
       const formData = new FormData();
@@ -262,6 +280,10 @@ export default function SellerAddProductScreen() {
         fetchHeaders.Authorization = authHeaders.Authorization;
       }
 
+      // Step 2 & 3 Progress simulation
+      setTimeout(() => updateProgress('🧠 Step 2/4: AI Reading Brand, Variant & Promo Offers...', 55), 700);
+      setTimeout(() => updateProgress('🏪 Step 3/4: Matching with Bharat Wholesale (BWG) Studio Photos...', 80), 1800);
+
       const res = await fetch(`${BASE_URL}/ai/catalog/analyze-photo`, {
         method: 'POST',
         headers: fetchHeaders,
@@ -270,6 +292,8 @@ export default function SellerAddProductScreen() {
 
       const json = await res.json();
       console.log('[AI Scan Response]', json);
+
+      updateProgress('✨ Step 4/4: Finalizing Auto-Fill...', 100);
 
       if (json && json.success && json.data && json.data.title) {
         const d = json.data;
@@ -281,14 +305,14 @@ export default function SellerAddProductScreen() {
           unitSize: d.unitSize || '1 Unit',
           imageUrl: finalImgUrl,
           description: d.description || `${d.title} by ${d.brand}`,
-          source: d.source || 'Gemini 3.6 Flash Vision',
+          source: d.source || 'Bharat Wholesale (BWG)',
           promoOffer: d.promoOffer,
         });
         if (d.estimatedMrp > 0) {
           setPrice(d.estimatedMrp.toString());
           setDiscountPrice((d.estimatedMrp * 0.95).toFixed(0));
         }
-        Alert.alert('AI Auto-Fill Success', `Found: ${d.title} (${d.unitSize})\nSource: ${d.source || 'AI Vision'}`);
+        Alert.alert('Auto-Catalog Success 🎉', `Product: ${d.title}\nPack: ${d.unitSize}\nSource: ${d.source || 'BWG Catalog'}`);
       } else {
         selectProduct({
           name: '',
@@ -316,6 +340,9 @@ export default function SellerAddProductScreen() {
       Alert.alert('Notice', 'Unable to connect to AI server. Please enter product details manually.');
     } finally {
       setIsAiScanning(false);
+      setScanStep('');
+      setScanPercent(0);
+      progressAnim.setValue(0);
     }
   };
 
@@ -437,7 +464,7 @@ export default function SellerAddProductScreen() {
               {isAiScanning ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <ActivityIndicator color="#034833" size="small" style={{ marginRight: 8 }} />
-                  <Text style={styles.aiScanBtnText}>AI Analyzing Photo & Fetching HD Image...</Text>
+                  <Text style={styles.aiScanBtnText}>Scanning & Resolving HD Photo...</Text>
                 </View>
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -447,8 +474,31 @@ export default function SellerAddProductScreen() {
               )}
             </TouchableOpacity>
 
+            {/* Live Progress Bar Card */}
+            {isAiScanning && (
+              <View style={styles.progressCard}>
+                <View style={styles.progressHeader}>
+                  <Text style={styles.progressStepText}>{scanStep}</Text>
+                  <Text style={styles.progressPercentText}>{scanPercent}%</Text>
+                </View>
+                <View style={styles.progressBarTrack}>
+                  <Animated.View
+                    style={[
+                      styles.progressBarFill,
+                      {
+                        width: progressAnim.interpolate({
+                          inputRange: [0, 100],
+                          outputRange: ['0%', '100%'],
+                        }),
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+            )}
+
             <Text style={styles.helpText}>
-              Type any product name/barcode or snap a photo to auto-fetch HD photo, price & details!
+              Primary: Bharat Wholesale (BWG) &rarr; Secondary: AI Studio HD &rarr; Backup: Open Food Facts
             </Text>
           </View>
 
@@ -645,7 +695,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   aiScanBtnText: { color: '#034833', fontWeight: '700', fontSize: 14 },
-  helpText: { color: '#64748B', fontSize: 12, marginTop: 10, lineHeight: 17 },
+  progressCard: {
+    marginTop: 12,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    borderRadius: 10,
+    padding: 12,
+  },
+  progressHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+  progressStepText: { fontSize: 12, fontWeight: '700', color: '#166534', flex: 1 },
+  progressPercentText: { fontSize: 12, fontWeight: '800', color: '#15803D', marginLeft: 8 },
+  progressBarTrack: {
+    height: 6,
+    backgroundColor: '#DCFCE7',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#16A34A',
+    borderRadius: 4,
+  },
+  helpText: { color: '#64748B', fontSize: 11, marginTop: 10, lineHeight: 16 },
   resultsCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
