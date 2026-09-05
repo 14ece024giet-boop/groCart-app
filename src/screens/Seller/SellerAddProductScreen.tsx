@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -14,12 +14,14 @@ import {
   Platform,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import * as ImagePicker from 'expo-image-picker';
 import { BASE_URL, getAuthHeaders, resolveImageUrl } from '../../Utility/apiConfig';
 
 export default function SellerAddProductScreen() {
   const navigation = useNavigation<any>();
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isAiScanning, setIsAiScanning] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [searchResults, setSearchResults] = useState<any[]>([]);
 
@@ -39,6 +41,7 @@ export default function SellerAddProductScreen() {
   const [discountPrice, setDiscountPrice] = useState('');
   const [stockQuantity, setStockQuantity] = useState('50');
 
+  // 1. Barcode & Name Smart Search Cascade
   const handleSmartSearch = async () => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -54,7 +57,29 @@ export default function SellerAddProductScreen() {
 
     try {
       if (isBarcode) {
-        // 1. Direct Barcode Lookup via Open Food Facts
+        // Try Backend Barcode Lookup first
+        try {
+          const headers = await getAuthHeaders();
+          const bRes = await fetch(`${BASE_URL}/BarcodeLookup/${trimmed}`, { headers });
+          const bData = await bRes.json();
+          if (bData && bData.success && bData.data && bData.data.found) {
+            selectProduct({
+              name: bData.data.name,
+              brandName: bData.data.brandName || 'Generic',
+              categoryName: bData.data.categoryName || 'Groceries',
+              unitSize: bData.data.unitSize || '1 Unit',
+              imageUrl: bData.data.imageUrl || '',
+              description: bData.data.description || '',
+              barcode: trimmed,
+            });
+            setIsLoading(false);
+            return;
+          }
+        } catch (backendErr) {
+          console.log('Backend barcode lookup fallback:', backendErr);
+        }
+
+        // Direct Open Food Facts Global API Fallback
         const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${trimmed}.json`);
         const data = await res.json();
 
@@ -79,7 +104,7 @@ export default function SellerAddProductScreen() {
           showManualEntryPrompt();
         }
       } else {
-        // 2. Search by Product Name (GroCart Catalog + Open Food Facts)
+        // Search by Product Name (GroCart Catalog + Open Food Facts)
         let results: any[] = [];
         try {
           const headers = await getAuthHeaders();
@@ -133,6 +158,121 @@ export default function SellerAddProductScreen() {
       showManualEntryPrompt();
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // 2. Gemini AI Vision "Snap Photo & Auto-Catalog"
+  const handleSnapAiPhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        const libPermission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!libPermission.granted) {
+          Alert.alert('Permission Needed', 'Camera or Gallery permission is required to scan product photos.');
+          return;
+        }
+      }
+
+      Alert.alert(
+        'AI Product Scanner',
+        'Choose a photo of the product front packaging:',
+        [
+          {
+            text: 'Take Photo',
+            onPress: async () => {
+              const res = await ImagePicker.launchCameraAsync({
+                mediaTypes: ['images'],
+                quality: 0.7,
+                base64: true,
+              });
+              if (!res.canceled && res.assets && res.assets[0]) {
+                processImageWithAi(res.assets[0]);
+              }
+            },
+          },
+          {
+            text: 'Choose from Gallery',
+            onPress: async () => {
+              const res = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ['images'],
+                quality: 0.7,
+                base64: true,
+              });
+              if (!res.canceled && res.assets && res.assets[0]) {
+                processImageWithAi(res.assets[0]);
+              }
+            },
+          },
+          { text: 'Cancel', style: 'cancel' },
+        ]
+      );
+    } catch (err: any) {
+      Alert.alert('Scanner Error', err.message || 'Unable to open camera.');
+    }
+  };
+
+  const processImageWithAi = async (asset: ImagePicker.ImagePickerAsset) => {
+    setIsAiScanning(true);
+    try {
+      const headers = await getAuthHeaders();
+      const formData = new FormData();
+
+      const uriParts = asset.uri.split('.');
+      const fileType = uriParts[uriParts.length - 1];
+
+      formData.append('image', {
+        uri: asset.uri,
+        name: `photo.${fileType}`,
+        type: `image/${fileType === 'jpg' ? 'jpeg' : fileType}`,
+      } as any);
+
+      const res = await fetch(`${BASE_URL}/ai/catalog/analyze-photo`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'multipart/form-data',
+        },
+        body: formData,
+      });
+
+      const json = await res.json();
+      if (json && json.success && json.data) {
+        const d = json.data;
+        selectProduct({
+          name: d.title || 'Scanned Product',
+          brandName: d.brand || 'Generic',
+          categoryName: d.category || 'General Grocery',
+          unitSize: d.unitSize || '1 Unit',
+          imageUrl: d.imageUrl || asset.uri,
+          description: d.description || `${d.title} by ${d.brand}`,
+        });
+        if (d.estimatedMrp > 0) {
+          setPrice(d.estimatedMrp.toString());
+          setDiscountPrice((d.estimatedMrp * 0.95).toFixed(0));
+        }
+      } else {
+        selectProduct({
+          name: '',
+          brandName: '',
+          categoryName: 'General Grocery',
+          unitSize: '1 Unit',
+          imageUrl: asset.uri,
+          description: 'Packaged grocery item.',
+        });
+        Alert.alert('AI Scan Complete', 'Please verify product name and set your selling price.');
+      }
+    } catch (e: any) {
+      selectProduct({
+        name: '',
+        brandName: '',
+        categoryName: 'General Grocery',
+        unitSize: '1 Unit',
+        imageUrl: asset.uri,
+        description: 'Packaged grocery item.',
+      });
+      Alert.alert('Photo Captured', 'Please enter product title and set your selling price.');
+    } finally {
+      setIsAiScanning(false);
     }
   };
 
@@ -193,11 +333,11 @@ export default function SellerAddProductScreen() {
 
       const resJson = await response.json();
       if (response.ok && resJson.success) {
-        Alert.alert('Success ??', 'Product added to your store!', [
+        Alert.alert('Success', 'Product added to your store!', [
           { text: 'OK', onPress: () => navigation.goBack() },
         ]);
       } else {
-        Alert.alert('Product Saved', resJson.message || 'Product published successfully!');
+        Alert.alert('Product Saved', resJson.message || 'Product registered successfully!');
         navigation.goBack();
       }
     } catch (err: any) {
@@ -213,19 +353,19 @@ export default function SellerAddProductScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>?</Text>
+            <Text style={styles.backBtnText}>&lt;</Text>
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Search & Add Product</Text>
         </View>
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {/* Smart Search Bar */}
+          {/* Smart Search Card */}
           <View style={styles.searchCard}>
             <Text style={styles.sectionLabel}>Search by Name OR Barcode</Text>
             <View style={styles.searchRow}>
               <TextInput
                 style={styles.inputField}
-                placeholder="e.g. 'Maggi', 'Atta', or '8901058852241'"
+                placeholder="e.g. 'Maggi', 'Atta', or '5449000000996'"
                 placeholderTextColor="#94A3B8"
                 value={query}
                 onChangeText={setQuery}
@@ -234,24 +374,44 @@ export default function SellerAddProductScreen() {
               <TouchableOpacity
                 style={styles.searchBtn}
                 onPress={handleSmartSearch}
-                disabled={isLoading}
+                disabled={isLoading || isAiScanning}
               >
                 {isLoading ? (
                   <ActivityIndicator color="#FFFFFF" size="small" />
                 ) : (
-                  <Text style={styles.searchBtnText}>?? Find</Text>
+                  <Text style={styles.searchBtnText}>Find</Text>
                 )}
               </TouchableOpacity>
             </View>
+
+            {/* AI Camera Auto-Scan Action */}
+            <TouchableOpacity
+              style={styles.aiScanBtn}
+              onPress={handleSnapAiPhoto}
+              disabled={isLoading || isAiScanning}
+            >
+              {isAiScanning ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <ActivityIndicator color="#034833" size="small" style={{ marginRight: 8 }} />
+                  <Text style={styles.aiScanBtnText}>AI Analyzing Photo...</Text>
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={{ fontSize: 16, marginRight: 8 }}>📷</Text>
+                  <Text style={styles.aiScanBtnText}>Snap Packet Photo (AI Auto-Fill)</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
             <Text style={styles.helpText}>
-              ?? Type any product name or barcode &rarr; auto-fetches HD photo & details!
+              Type any product name/barcode or snap a photo to auto-fetch HD photo & details!
             </Text>
           </View>
 
-          {/* Search Results List */}
+          {/* Search Results Dropdown / List */}
           {searchResults.length > 0 && (
             <View style={styles.resultsCard}>
-              <Text style={styles.resultsTitle}>Tap a matching product to auto-fill:</Text>
+              <Text style={styles.resultsTitle}>Found Catalog Matches (Tap to Select):</Text>
               {searchResults.map((item, idx) => (
                 <TouchableOpacity
                   key={idx}
@@ -262,9 +422,9 @@ export default function SellerAddProductScreen() {
                   <Image source={{ uri: resolveImageUrl(item.imageUrl) }} style={styles.resultThumb} />
                   <View style={{ flex: 1, marginLeft: 10 }}>
                     <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
-                    <Text style={styles.resultMeta}>{item.brandName} � {item.unitSize}</Text>
+                    <Text style={styles.resultMeta}>{item.brandName} • {item.unitSize}</Text>
                   </View>
-                  <Text style={styles.selectArrow}>?</Text>
+                  <Text style={styles.selectArrow}>&gt;</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -278,7 +438,7 @@ export default function SellerAddProductScreen() {
                   <Image source={{ uri: resolveImageUrl(selectedProduct.imageUrl) }} style={styles.productImg} />
                 ) : (
                   <View style={styles.imgPlaceholder}>
-                    <Text style={{ fontSize: 36 }}>??</Text>
+                    <Text style={{ fontSize: 32 }}>🛍️</Text>
                   </View>
                 )}
                 <View style={{ flex: 1, marginLeft: 14 }}>
@@ -318,22 +478,22 @@ export default function SellerAddProductScreen() {
                 <Text style={styles.pricingHeader}>Store Price & Stock</Text>
                 <View style={styles.row}>
                   <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={styles.fieldLabel}>MRP (?)</Text>
+                    <Text style={styles.fieldLabel}>MRP (Rs)</Text>
                     <TextInput
                       style={styles.input}
                       value={price}
                       onChangeText={setPrice}
-                      placeholder="? 100"
+                      placeholder="100"
                       keyboardType="numeric"
                     />
                   </View>
                   <View style={{ flex: 1, marginLeft: 8 }}>
-                    <Text style={styles.fieldLabel}>Selling Price (?)</Text>
+                    <Text style={styles.fieldLabel}>Selling Price (Rs)</Text>
                     <TextInput
                       style={[styles.input, { borderColor: '#059669', borderWidth: 1.5 }]}
                       value={discountPrice}
                       onChangeText={setDiscountPrice}
-                      placeholder="? 90"
+                      placeholder="90"
                       keyboardType="numeric"
                     />
                   </View>
@@ -360,7 +520,7 @@ export default function SellerAddProductScreen() {
                 {isSaving ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.saveBtnText}>? Add to My Store</Text>
+                  <Text style={styles.saveBtnText}>Add to My Store</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -381,7 +541,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#034833',
   },
   backBtn: { padding: 6, marginRight: 10 },
-  backBtnText: { color: '#FFFFFF', fontSize: 22, fontWeight: 'bold' },
+  backBtnText: { color: '#FFFFFF', fontSize: 20, fontWeight: 'bold' },
   headerTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: 'bold' },
   content: { padding: 16 },
   searchCard: {
@@ -390,6 +550,9 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 14,
     elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
   },
   sectionLabel: { fontSize: 14, fontWeight: '700', color: '#1E293B', marginBottom: 8 },
   searchRow: { flexDirection: 'row', alignItems: 'center' },
@@ -410,7 +573,18 @@ const styles = StyleSheet.create({
     marginLeft: 10,
   },
   searchBtnText: { color: '#FACC15', fontWeight: 'bold', fontSize: 14 },
-  helpText: { color: '#64748B', fontSize: 12, marginTop: 8 },
+  aiScanBtn: {
+    marginTop: 12,
+    backgroundColor: '#DCFCE7',
+    borderWidth: 1.5,
+    borderColor: '#10B981',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiScanBtnText: { color: '#034833', fontWeight: '700', fontSize: 14 },
+  helpText: { color: '#64748B', fontSize: 12, marginTop: 10, lineHeight: 17 },
   resultsCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
