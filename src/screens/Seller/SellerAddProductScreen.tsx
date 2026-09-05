@@ -41,11 +41,11 @@ export default function SellerAddProductScreen() {
   const [discountPrice, setDiscountPrice] = useState('');
   const [stockQuantity, setStockQuantity] = useState('50');
 
-  // 1. Barcode & Name Smart Search Cascade
+  // 1. Barcode & Name Smart Search Cascade (BWG Wholesale + Open Food Facts + GroCart Catalog + Gemini)
   const handleSmartSearch = async () => {
     const trimmed = query.trim();
     if (!trimmed) {
-      Alert.alert('Search Input', 'Please enter a product name (e.g. "Maggi") or a barcode.');
+      Alert.alert('Search Input', 'Please enter a product name (e.g. "Yoga Bar", "Maggi") or a barcode.');
       return;
     }
 
@@ -104,15 +104,39 @@ export default function SellerAddProductScreen() {
           showManualEntryPrompt();
         }
       } else {
-        // Search by Product Name (GroCart Catalog + Open Food Facts)
+        // Search by Product Name (BWG Indian FMCG Wholesale + GroCart Catalog + Open Food Facts + Gemini)
         let results: any[] = [];
+
+        // 1. Indian Wholesale Catalog & Gemini AI Match
+        try {
+          const headers = await getAuthHeaders();
+          const aiRes = await fetch(`${BASE_URL}/ai/catalog/smart-suggest?query=${encodeURIComponent(trimmed)}`, { headers });
+          const aiData = await aiRes.json();
+          if (aiData && aiData.success && aiData.data && aiData.data.title) {
+            const d = aiData.data;
+            results.push({
+              name: d.title,
+              brandName: d.brand || 'Generic',
+              categoryName: d.category || 'General Grocery',
+              unitSize: d.unitSize || '1 Unit',
+              imageUrl: d.imageUrl,
+              price: d.estimatedMrp > 0 ? d.estimatedMrp : undefined,
+              discountPrice: d.estimatedMrp > 0 ? (d.estimatedMrp * 0.95).toFixed(0) : undefined,
+              description: d.description || '',
+            });
+          }
+        } catch (e) {
+          console.log('AI suggest search notice:', e);
+        }
+
+        // 2. GroCart Master Catalog Search
         try {
           const headers = await getAuthHeaders();
           const grocartRes = await fetch(`${BASE_URL}/Product?SearchTerm=${encodeURIComponent(trimmed)}&Take=10`, { headers });
           const grocartData = await grocartRes.json();
 
           if (grocartData && grocartData.success && grocartData.data && grocartData.data.length > 0) {
-            results = grocartData.data.map((item: any) => ({
+            const grocartItems = grocartData.data.map((item: any) => ({
               name: item.name,
               brandName: item.brandName || 'Generic',
               categoryName: item.categoryName || 'Groceries',
@@ -122,18 +146,19 @@ export default function SellerAddProductScreen() {
               discountPrice: item.discountPrice,
               description: item.description || '',
             }));
+            results = [...results, ...grocartItems];
           }
         } catch (e) {
           console.log('GroCart search notice:', e);
         }
 
-        // Open Food Facts Text Search
+        // 3. Open Food Facts Text Search
         try {
-          const offRes = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(trimmed)}&search_simple=1&action=process&json=1&page_size=8`);
+          const offRes = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(trimmed)}&search_simple=1&action=process&json=1&page_size=6`);
           const offData = await offRes.json();
 
           if (offData && offData.products && offData.products.length > 0) {
-            const offItems = offData.products.slice(0, 6).map((p: any) => ({
+            const offItems = offData.products.slice(0, 4).map((p: any) => ({
               name: p.product_name_en || p.product_name || trimmed,
               brandName: p.brands?.split(',')[0]?.trim() || 'Generic',
               categoryName: p.categories?.split(',')[0]?.trim() || 'Groceries',
@@ -183,7 +208,6 @@ export default function SellerAddProductScreen() {
               const res = await ImagePicker.launchCameraAsync({
                 mediaTypes: ['images'],
                 quality: 0.7,
-                base64: true,
               });
               if (!res.canceled && res.assets && res.assets[0]) {
                 processImageWithAi(res.assets[0]);
@@ -196,7 +220,6 @@ export default function SellerAddProductScreen() {
               const res = await ImagePicker.launchImageLibraryAsync({
                 mediaTypes: ['images'],
                 quality: 0.7,
-                base64: true,
               });
               if (!res.canceled && res.assets && res.assets[0]) {
                 processImageWithAi(res.assets[0]);
@@ -214,32 +237,36 @@ export default function SellerAddProductScreen() {
   const processImageWithAi = async (asset: ImagePicker.ImagePickerAsset) => {
     setIsAiScanning(true);
     try {
-      const headers = await getAuthHeaders();
+      const authHeaders = await getAuthHeaders();
       const formData = new FormData();
 
       const uriParts = asset.uri.split('.');
-      const fileType = uriParts[uriParts.length - 1];
+      const fileType = uriParts[uriParts.length - 1] || 'jpeg';
 
-      formData.append('image', {
+      formData.append('file', {
         uri: asset.uri,
         name: `photo.${fileType}`,
         type: `image/${fileType === 'jpg' ? 'jpeg' : fileType}`,
       } as any);
 
+      const fetchHeaders: any = {};
+      if (authHeaders.Authorization) {
+        fetchHeaders.Authorization = authHeaders.Authorization;
+      }
+
       const res = await fetch(`${BASE_URL}/ai/catalog/analyze-photo`, {
         method: 'POST',
-        headers: {
-          ...headers,
-          'Content-Type': 'multipart/form-data',
-        },
+        headers: fetchHeaders,
         body: formData,
       });
 
       const json = await res.json();
-      if (json && json.success && json.data) {
+      console.log('[AI Scan Response]', json);
+
+      if (json && json.success && json.data && json.data.title) {
         const d = json.data;
         selectProduct({
-          name: d.title || 'Scanned Product',
+          name: d.title,
           brandName: d.brand || 'Generic',
           categoryName: d.category || 'General Grocery',
           unitSize: d.unitSize || '1 Unit',
@@ -250,6 +277,7 @@ export default function SellerAddProductScreen() {
           setPrice(d.estimatedMrp.toString());
           setDiscountPrice((d.estimatedMrp * 0.95).toFixed(0));
         }
+        Alert.alert('AI Auto-Fill Success', `Found: ${d.title} (${d.unitSize})`);
       } else {
         selectProduct({
           name: '',
@@ -259,9 +287,11 @@ export default function SellerAddProductScreen() {
           imageUrl: asset.uri,
           description: 'Packaged grocery item.',
         });
-        Alert.alert('AI Scan Complete', 'Please verify product name and set your selling price.');
+        const msg = json?.message || 'AI could not recognize the packet. Please enter product title and selling price.';
+        Alert.alert('AI Notice', msg);
       }
     } catch (e: any) {
+      console.error('[AI Scan Error]', e);
       selectProduct({
         name: '',
         brandName: '',
@@ -270,7 +300,7 @@ export default function SellerAddProductScreen() {
         imageUrl: asset.uri,
         description: 'Packaged grocery item.',
       });
-      Alert.alert('Photo Captured', 'Please enter product title and set your selling price.');
+      Alert.alert('Notice', 'Unable to connect to AI server. Please enter product details manually.');
     } finally {
       setIsAiScanning(false);
     }
@@ -365,7 +395,7 @@ export default function SellerAddProductScreen() {
             <View style={styles.searchRow}>
               <TextInput
                 style={styles.inputField}
-                placeholder="e.g. 'Maggi', 'Atta', or '5449000000996'"
+                placeholder="e.g. 'Yoga Bar', 'Maggi', or '5449000000996'"
                 placeholderTextColor="#94A3B8"
                 value={query}
                 onChangeText={setQuery}
