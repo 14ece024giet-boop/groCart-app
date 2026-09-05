@@ -22,6 +22,7 @@ interface ProductItem {
   stockQuantity: number;
   imageUrl: string;
   unitSize: string;
+  brandName?: string;
 }
 
 export default function SellerInventoryScreen() {
@@ -38,7 +39,7 @@ export default function SellerInventoryScreen() {
     setIsLoading(true);
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch(`${BASE_URL}/Product/get-products?take=100`, { headers });
+      const res = await fetch(`${BASE_URL}/Product/get-products?take=200`, { headers });
       const data = await res.json();
       if (data && data.success && data.data) {
         setProducts(data.data);
@@ -69,9 +70,16 @@ export default function SellerInventoryScreen() {
     }
   };
 
-  const filtered = products.filter((p) =>
-    p.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Filter by Name, Brand, or ID
+  const filtered = products.filter((p) => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      (p.name && p.name.toLowerCase().includes(q)) ||
+      (p.brandName && p.brandName.toLowerCase().includes(q)) ||
+      p.id.toString() === q
+    );
+  });
 
   return (
     <SafeAreaView style={styles.container}>
@@ -79,7 +87,7 @@ export default function SellerInventoryScreen() {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Text style={styles.backBtnText}>?</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Quick Stock Switch</Text>
+        <Text style={styles.headerTitle}>Store Inventory ({products.length})</Text>
         <TouchableOpacity
           onPress={() => navigation.navigate('SellerAddProduct')}
           style={styles.addBtn}
@@ -92,11 +100,16 @@ export default function SellerInventoryScreen() {
       <View style={styles.searchContainer}>
         <TextInput
           style={styles.searchInput}
-          placeholder="?? Search items in your store..."
+          placeholder="?? Search items by name or brand..."
           placeholderTextColor="#94A3B8"
           value={searchQuery}
           onChangeText={setSearchQuery}
         />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearBtn}>
+            <Text style={{ color: '#94A3B8', fontWeight: 'bold' }}>?</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {isLoading ? (
@@ -106,6 +119,12 @@ export default function SellerInventoryScreen() {
           data={filtered}
           keyExtractor={(item) => item.id.toString()}
           contentContainerStyle={styles.list}
+          ListEmptyComponent={
+            <View style={{ alignItems: 'center', marginTop: 40 }}>
+              <Text style={{ fontSize: 32 }}>??</Text>
+              <Text style={{ color: '#64748B', marginTop: 8 }}>No matching products found</Text>
+            </View>
+          }
           renderItem={({ item }) => {
             const inStock = item.stockQuantity > 0;
             return (
@@ -157,8 +176,17 @@ const styles = StyleSheet.create({
   headerTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: 'bold' },
   addBtn: { backgroundColor: '#FACC15', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
   addBtnText: { color: '#034833', fontWeight: 'bold', fontSize: 13 },
-  searchContainer: { padding: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderColor: '#E2E8F0' },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderColor: '#E2E8F0',
+  },
   searchInput: {
+    flex: 1,
     backgroundColor: '#F1F5F9',
     borderRadius: 10,
     paddingHorizontal: 14,
@@ -166,6 +194,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#0F172A',
   },
+  clearBtn: { padding: 8 },
   list: { padding: 14 },
   itemCard: {
     flexDirection: 'row',
