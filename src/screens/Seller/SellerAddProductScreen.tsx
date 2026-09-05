@@ -34,6 +34,8 @@ export default function SellerAddProductScreen() {
     imageUrl: string;
     description: string;
     barcode?: string;
+    source?: string;
+    promoOffer?: string;
   } | null>(null);
 
   // Seller Editable Pricing & Stock
@@ -45,7 +47,7 @@ export default function SellerAddProductScreen() {
   const handleSmartSearch = async () => {
     const trimmed = query.trim();
     if (!trimmed) {
-      Alert.alert('Search Input', 'Please enter a product name (e.g. "Yoga Bar", "Maggi") or a barcode.');
+      Alert.alert('Search Input', 'Please enter a product name (e.g. "Yoga Bar", "Maggi", "Pepsi") or a barcode.');
       return;
     }
 
@@ -71,6 +73,7 @@ export default function SellerAddProductScreen() {
               imageUrl: bData.data.imageUrl || '',
               description: bData.data.description || '',
               barcode: trimmed,
+              source: 'Open Food Facts Global Barcode',
             });
             setIsLoading(false);
             return;
@@ -99,6 +102,7 @@ export default function SellerAddProductScreen() {
             imageUrl: img,
             description: `${name} by ${brand}. Fresh pack.`,
             barcode: trimmed,
+            source: 'Open Food Facts Database',
           });
         } else {
           showManualEntryPrompt();
@@ -123,6 +127,8 @@ export default function SellerAddProductScreen() {
               price: d.estimatedMrp > 0 ? d.estimatedMrp : undefined,
               discountPrice: d.estimatedMrp > 0 ? (d.estimatedMrp * 0.95).toFixed(0) : undefined,
               description: d.description || '',
+              source: d.source || 'Verified Indian Catalog',
+              promoOffer: d.promoOffer,
             });
           }
         } catch (e) {
@@ -145,6 +151,7 @@ export default function SellerAddProductScreen() {
               price: item.price,
               discountPrice: item.discountPrice,
               description: item.description || '',
+              source: 'GroCart Master Catalog',
             }));
             results = [...results, ...grocartItems];
           }
@@ -165,6 +172,7 @@ export default function SellerAddProductScreen() {
               unitSize: p.quantity || '1 Unit',
               imageUrl: p.image_front_url || p.image_url || p.image_small_url || '',
               description: `${p.product_name} by ${p.brands}`,
+              source: 'Open Food Facts',
             }));
             results = [...results, ...offItems];
           }
@@ -265,19 +273,22 @@ export default function SellerAddProductScreen() {
 
       if (json && json.success && json.data && json.data.title) {
         const d = json.data;
+        const finalImgUrl = d.imageUrl && d.imageUrl.length > 5 ? d.imageUrl : asset.uri;
         selectProduct({
           name: d.title,
           brandName: d.brand || 'Generic',
           categoryName: d.category || 'General Grocery',
           unitSize: d.unitSize || '1 Unit',
-          imageUrl: d.imageUrl || asset.uri,
+          imageUrl: finalImgUrl,
           description: d.description || `${d.title} by ${d.brand}`,
+          source: d.source || 'Gemini 3.6 Flash Vision',
+          promoOffer: d.promoOffer,
         });
         if (d.estimatedMrp > 0) {
           setPrice(d.estimatedMrp.toString());
           setDiscountPrice((d.estimatedMrp * 0.95).toFixed(0));
         }
-        Alert.alert('AI Auto-Fill Success', `Found: ${d.title} (${d.unitSize})`);
+        Alert.alert('AI Auto-Fill Success', `Found: ${d.title} (${d.unitSize})\nSource: ${d.source || 'AI Vision'}`);
       } else {
         selectProduct({
           name: '',
@@ -286,6 +297,7 @@ export default function SellerAddProductScreen() {
           unitSize: '1 Unit',
           imageUrl: asset.uri,
           description: 'Packaged grocery item.',
+          source: 'Camera Snap',
         });
         const msg = json?.message || 'AI could not recognize the packet. Please enter product title and selling price.';
         Alert.alert('AI Notice', msg);
@@ -299,6 +311,7 @@ export default function SellerAddProductScreen() {
         unitSize: '1 Unit',
         imageUrl: asset.uri,
         description: 'Packaged grocery item.',
+        source: 'Camera Snap',
       });
       Alert.alert('Notice', 'Unable to connect to AI server. Please enter product details manually.');
     } finally {
@@ -318,6 +331,7 @@ export default function SellerAddProductScreen() {
             unitSize: '1 Unit',
             imageUrl: '',
             description: '',
+            source: 'Manual Entry',
           }),
       },
     ]);
@@ -395,7 +409,7 @@ export default function SellerAddProductScreen() {
             <View style={styles.searchRow}>
               <TextInput
                 style={styles.inputField}
-                placeholder="e.g. 'Yoga Bar', 'Maggi', or '5449000000996'"
+                placeholder="e.g. 'Pepsi', 'Yoga Bar', or '8901491101837'"
                 placeholderTextColor="#94A3B8"
                 value={query}
                 onChangeText={setQuery}
@@ -423,7 +437,7 @@ export default function SellerAddProductScreen() {
               {isAiScanning ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <ActivityIndicator color="#034833" size="small" style={{ marginRight: 8 }} />
-                  <Text style={styles.aiScanBtnText}>AI Analyzing Photo...</Text>
+                  <Text style={styles.aiScanBtnText}>AI Analyzing Photo & Fetching HD Image...</Text>
                 </View>
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -434,7 +448,7 @@ export default function SellerAddProductScreen() {
             </TouchableOpacity>
 
             <Text style={styles.helpText}>
-              Type any product name/barcode or snap a photo to auto-fetch HD photo & details!
+              Type any product name/barcode or snap a photo to auto-fetch HD photo, price & details!
             </Text>
           </View>
 
@@ -453,6 +467,9 @@ export default function SellerAddProductScreen() {
                   <View style={{ flex: 1, marginLeft: 10 }}>
                     <Text style={styles.resultName} numberOfLines={1}>{item.name}</Text>
                     <Text style={styles.resultMeta}>{item.brandName} • {item.unitSize}</Text>
+                    {item.source && (
+                      <Text style={styles.sourceBadge}>Source: {item.source}</Text>
+                    )}
                   </View>
                   <Text style={styles.selectArrow}>&gt;</Text>
                 </TouchableOpacity>
@@ -463,6 +480,20 @@ export default function SellerAddProductScreen() {
           {/* Selected Product Form */}
           {selectedProduct && (
             <View style={styles.formCard}>
+              {/* Source & Promo Badges */}
+              <View style={styles.badgeRow}>
+                {selectedProduct.source && (
+                  <View style={styles.sourceTag}>
+                    <Text style={styles.sourceTagText}>✨ {selectedProduct.source}</Text>
+                  </View>
+                )}
+                {selectedProduct.promoOffer && (
+                  <View style={styles.promoTag}>
+                    <Text style={styles.promoTagText}>🎉 {selectedProduct.promoOffer}</Text>
+                  </View>
+                )}
+              </View>
+
               <View style={styles.imagePreviewRow}>
                 {selectedProduct.imageUrl ? (
                   <Image source={{ uri: resolveImageUrl(selectedProduct.imageUrl) }} style={styles.productImg} />
@@ -498,7 +529,7 @@ export default function SellerAddProductScreen() {
                     style={styles.input}
                     value={selectedProduct.unitSize}
                     onChangeText={(t) => setSelectedProduct({ ...selectedProduct, unitSize: t })}
-                    placeholder="e.g. 500g / 1L"
+                    placeholder="e.g. 250ml (+150ml Free) / 500g"
                   />
                 </View>
               </View>
@@ -633,6 +664,7 @@ const styles = StyleSheet.create({
   resultThumb: { width: 44, height: 44, borderRadius: 8, resizeMode: 'contain', backgroundColor: '#F8FAFC' },
   resultName: { fontSize: 14, fontWeight: '600', color: '#1E293B' },
   resultMeta: { fontSize: 12, color: '#64748B', marginTop: 2 },
+  sourceBadge: { fontSize: 10, color: '#059669', fontWeight: '600', marginTop: 2 },
   selectArrow: { fontSize: 18, color: '#059669', fontWeight: 'bold' },
   formCard: {
     backgroundColor: '#FFFFFF',
@@ -640,6 +672,11 @@ const styles = StyleSheet.create({
     padding: 16,
     elevation: 2,
   },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12, gap: 6 },
+  sourceTag: { backgroundColor: '#E0F2FE', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
+  sourceTagText: { color: '#0369A1', fontSize: 11, fontWeight: '700' },
+  promoTag: { backgroundColor: '#FEF3C7', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
+  promoTagText: { color: '#B45309', fontSize: 11, fontWeight: '700' },
   imagePreviewRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
   productImg: { width: 80, height: 80, borderRadius: 10, resizeMode: 'contain', backgroundColor: '#F8FAFC' },
   imgPlaceholder: { width: 80, height: 80, borderRadius: 10, backgroundColor: '#F1F5F9', justifyContent: 'center', alignItems: 'center' },
