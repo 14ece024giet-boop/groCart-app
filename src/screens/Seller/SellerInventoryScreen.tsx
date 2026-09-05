@@ -10,6 +10,8 @@ import {
   ActivityIndicator,
   TextInput,
   SafeAreaView,
+  StatusBar,
+  Platform,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { BASE_URL, getAuthHeaders, resolveImageUrl } from '../../Utility/apiConfig';
@@ -83,16 +85,46 @@ export default function SellerInventoryScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor="#034833" />
+      
+      {/* Header with High Hit Area */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={styles.backBtn}
+          hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
+          activeOpacity={0.7}
+        >
           <Text style={styles.backBtnText}>?</Text>
         </TouchableOpacity>
+
         <Text style={styles.headerTitle}>Store Inventory ({products.length})</Text>
+
         <TouchableOpacity
           onPress={() => navigation.navigate('SellerAddProduct')}
           style={styles.addBtn}
+          hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
+          activeOpacity={0.7}
         >
-          <Text style={styles.addBtnText}>+ Add</Text>
+          <Text style={styles.addBtnText}>+ Add Product</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Quick Action Banner */}
+      <View style={styles.bannerContainer}>
+        <TouchableOpacity
+          style={styles.bigAddCard}
+          onPress={() => navigation.navigate('SellerAddProduct')}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.bigAddIcon}>?</Text>
+          <View style={{ flex: 1, marginLeft: 10 }}>
+            <Text style={styles.bigAddTitle}>Scan & Add New Product</Text>
+            <Text style={styles.bigAddSubtitle}>Auto-fetch official HD photo from 3M+ items</Text>
+          </View>
+          <View style={styles.bigAddArrow}>
+            <Text style={{ color: '#034833', fontWeight: 'bold', fontSize: 16 }}>+</Text>
+          </View>
         </TouchableOpacity>
       </View>
 
@@ -100,7 +132,7 @@ export default function SellerInventoryScreen() {
       <View style={styles.searchContainer}>
         <TextInput
           style={styles.searchInput}
-          placeholder="?? Search items by name or brand..."
+          placeholder="?? Filter store items by name or brand..."
           placeholderTextColor="#94A3B8"
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -168,14 +200,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingTop: Platform.OS === 'android' ? 14 : 10,
+    paddingBottom: 14,
     backgroundColor: '#034833',
+    zIndex: 10,
   },
-  backBtn: { padding: 6 },
-  backBtnText: { color: '#FFFFFF', fontSize: 22, fontWeight: 'bold' },
-  headerTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: 'bold' },
-  addBtn: { backgroundColor: '#FACC15', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
-  addBtnText: { color: '#034833', fontWeight: 'bold', fontSize: 13 },
+  backBtn: { padding: 8 },
+  backBtnText: { color: '#FFFFFF', fontSize: 24, fontWeight: 'bold' },
+  headerTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: 'bold' },
+  addBtn: {
+    backgroundColor: '#FACC15',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  addBtnText: { color: '#034833', fontWeight: 'bold', fontSize: 12 },
+  bannerContainer: { paddingHorizontal: 14, paddingTop: 12, backgroundColor: '#FFFFFF' },
+  bigAddCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1.5,
+    borderColor: '#A7F3D0',
+    borderRadius: 12,
+    padding: 12,
+  },
+  bigAddIcon: { fontSize: 22 },
+  bigAddTitle: { fontSize: 14, fontWeight: '700', color: '#065F46' },
+  bigAddSubtitle: { fontSize: 11, color: '#047857', marginTop: 2 },
+  bigAddArrow: {
+    backgroundColor: '#FACC15',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
