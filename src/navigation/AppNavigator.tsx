@@ -24,6 +24,8 @@ import WelcomeScreen from '../screens/Account/WelcomeScreen';
 import SignInScreen from '../screens/Account/SignInScreen';
 import EditProfileScreen from '../screens/Account/EditProfileScreen';
 import ManageAddressScreen from '../screens/Account/ManageAddressScreen';
+import SellerInventoryScreen from '../screens/Seller/SellerInventoryScreen';
+import SellerAddProductScreen from '../screens/Seller/SellerAddProductScreen';
 
 import { useDispatch } from 'react-redux';
 import { loadLocalCart, fetchAndHydrateServerCart } from '../store/slices/cartSlice';
@@ -104,6 +106,8 @@ export default function AppNavigator() {
 
         <Stack.Screen name="QRScanner" component={QRScannerScreen} />
         <Stack.Screen name="TestQRScannerButtonScreen" component={TestQRScannerButtonScreen} />
+        <Stack.Screen name="SellerInventory" component={SellerInventoryScreen} />
+        <Stack.Screen name="SellerAddProduct" component={SellerAddProductScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

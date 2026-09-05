@@ -31,4 +31,6 @@ export type RootStackParamList = {
   QRScanner: undefined;
   TestQRScannerButton: undefined;
   TestQRScannerButtonScreen: undefined;
+  SellerInventory: undefined;
+  SellerAddProduct: undefined;
 };

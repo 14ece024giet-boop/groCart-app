@@ -73,6 +73,7 @@ export default function ProfileScreen({ navigation }: Props) {
         <ProfileOptionItem title="Profile Edit" icon="account-edit" onPress={() => navigation.navigate('EditProfile')} />
         <ProfileOptionItem title="Manage Addresses" icon="map-marker-radius" onPress={() => navigation.navigate('ManageAddress')} />
         <ProfileOptionItem title="My Orders" icon="clipboard-list" onPress={() => navigation.navigate('Orders')} />
+        <ProfileOptionItem title="🏪 Seller Hub (Inventory & Add Product)" icon="storefront-outline" onPress={() => navigation.navigate('SellerInventory')} />
 
         <LogoutButton onLogout={handleLogout} />
       </ScrollView>
