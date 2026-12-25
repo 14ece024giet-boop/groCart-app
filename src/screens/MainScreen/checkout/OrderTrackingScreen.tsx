@@ -12,6 +12,8 @@ import {
 import { RouteProp, useRoute } from '@react-navigation/native';
 import { RootStackParamList } from '../../../navigation/navigation';
 import { getOrderTimelineApi, OrderTimeline, TimelineEvent } from '../../../Utility/orderTrackingApi';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../../components/RoleGuard';
+import { subscribeOrderRealtime } from '../../../Utility/orderRealtimeClient';
 
 const STEPS = ['Pending', 'Confirmed', 'Picked', 'Shipped', 'Delivered'];
 
@@ -20,6 +22,7 @@ type OrderTrackingRouteProp = RouteProp<RootStackParamList, 'OrderTracking'>;
 export default function OrderTrackingScreen() {
   const route = useRoute<OrderTrackingRouteProp>();
   const { orderId } = route.params;
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer']);
 
   const [timelineData, setTimelineData] = useState<OrderTimeline | null>(null);
   const [loading, setLoading] = useState(true);
@@ -90,11 +93,13 @@ export default function OrderTrackingScreen() {
   };
 
   useEffect(() => {
+    if (!authorized) return;
+
     const fetchTimeline = async () => {
       try {
         const response = await getOrderTimelineApi(orderId);
         if (response.success) {
-          setTimelineData(response.data);
+          setTimelineData(response.data ?? null);
         } else {
           Alert.alert('Error', response.message || 'Could not fetch order timeline.');
         }
@@ -106,7 +111,21 @@ export default function OrderTrackingScreen() {
     };
 
     fetchTimeline();
-  }, [orderId]);
+    const unsub = subscribeOrderRealtime((evt) => {
+      if (evt.orderId === Number(orderId)) {
+        fetchTimeline();
+      }
+    });
+    return unsub;
+  }, [orderId, authorized]);
+
+  if (checking) {
+    return <RoleCheckingView label="Loading tracking..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
 
   if (loading) {
     return (
@@ -129,6 +148,23 @@ export default function OrderTrackingScreen() {
       {/* Horizontal Stepper */}
       <View style={styles.stepperContainer}>
         {STEPS.map(renderStep)}
+      </View>
+
+      {/* Store, Rider & Delivery PIN Summary */}
+      <View style={{ backgroundColor: '#ECFDF5', borderRadius: 10, padding: 12, marginBottom: 14, borderWidth: 1, borderColor: '#A7F3D0' }}>
+        <Text style={{ fontWeight: '800', color: '#065F46', fontSize: 13 }}>
+          🏪 {timelineData.storeName || 'Store'} • Order #{timelineData.orderId}
+        </Text>
+        {timelineData.deliveryPin && timelineData.currentStatus !== 'Delivered' && (
+          <Text style={{ fontWeight: '900', color: '#B45309', fontSize: 14, marginTop: 4 }}>
+            🔐 Doorstep Delivery PIN: {timelineData.deliveryPin}
+          </Text>
+        )}
+        {timelineData.riderName && (
+          <Text style={{ fontWeight: '700', color: '#1D4ED8', fontSize: 12, marginTop: 4 }}>
+            🛵 Appointed Rider: {timelineData.riderName} {timelineData.riderPhone ? `(${timelineData.riderPhone})` : ''}
+          </Text>
+        )}
       </View>
 
       {/* Order Process Header */}

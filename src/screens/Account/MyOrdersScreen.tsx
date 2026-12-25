@@ -20,6 +20,8 @@ import { getMyOrdersApi, Order, OrderItemDto } from '../../Utility/myOrdersApi';
 import { useDispatch } from 'react-redux';
 import { addToCart } from '../../store/slices/cartSlice';
 import { resolveImageUrl } from '../../Utility/apiConfig';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../components/RoleGuard';
+import { subscribeOrderRealtime } from '../../Utility/orderRealtimeClient';
 
 const TABS = ['All', 'Ongoing', 'Delivered', 'Cancelled'];
 
@@ -27,6 +29,7 @@ type MyOrdersScreenNavigationProp = NativeStackNavigationProp<RootStackParamList
 
 export default function MyOrdersScreen() {
   const navigation = useNavigation<MyOrdersScreenNavigationProp>();
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer']);
   const dispatch = useDispatch();
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -68,8 +71,12 @@ export default function MyOrdersScreen() {
   );
 
   useEffect(() => {
+    if (!authorized) return;
     fetchOrders(1, true);
-  }, [activeTab]);
+    return subscribeOrderRealtime(() => {
+      fetchOrders(1, true);
+    });
+  }, [authorized, activeTab]);
 
   const loadMore = () => {
     if (hasMore && !loading) {
@@ -182,7 +189,25 @@ export default function MyOrdersScreen() {
           ) : null}
         </View>
 
-        {/* Delivery Address snippet */}
+        {/* Delivery Address, Store, Rider & PIN snippet */}
+        <View style={{ marginBottom: 6 }}>
+          {(item.storeName || item.sectionName) && (
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#034833', marginBottom: 2 }}>
+              🏪 {item.storeName || 'Store'} • {item.sectionName || 'Grocery'}
+            </Text>
+          )}
+          {item.deliveryPin && item.status !== 3 && item.status !== 4 && item.status !== 5 && (
+            <Text style={{ fontSize: 12, fontWeight: '800', color: '#B45309', marginBottom: 2 }}>
+              🔐 Delivery PIN: {item.deliveryPin} (Tell Rider at Door)
+            </Text>
+          )}
+          {item.riderName && (
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#2563EB', marginBottom: 2 }}>
+              🛵 Rider: {item.riderName} {item.riderPhone ? `(${item.riderPhone})` : ''}
+            </Text>
+          )}
+        </View>
+
         {item.deliveryAddress ? (
           <View style={styles.addressBox}>
             <Text style={styles.addressIcon}>📍</Text>
@@ -204,13 +229,22 @@ export default function MyOrdersScreen() {
           </View>
 
           <View style={styles.actionsRow}>
+            {/* Live Track Button */}
+            <TouchableOpacity
+              style={[styles.detailsBtn, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
+              onPress={() => navigation.navigate('OrderTracking', { orderId: String(item.id) })}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.detailsBtnText, { color: '#1D4ED8' }]}>Track</Text>
+            </TouchableOpacity>
+
             {/* View Details Button */}
             <TouchableOpacity
               style={styles.detailsBtn}
               onPress={() => setSelectedOrder(item)}
               activeOpacity={0.8}
             >
-              <Text style={styles.detailsBtnText}>View Items</Text>
+              <Text style={styles.detailsBtnText}>Items</Text>
             </TouchableOpacity>
 
             {/* Reorder Button */}
@@ -219,13 +253,21 @@ export default function MyOrdersScreen() {
               onPress={() => handleReorder(item)}
               activeOpacity={0.8}
             >
-              <Text style={styles.reorderBtnText}>🔄 Reorder</Text>
+              <Text style={styles.reorderBtnText}>🔄</Text>
             </TouchableOpacity>
           </View>
         </View>
       </TouchableOpacity>
     );
   };
+
+  if (checking) {
+    return <RoleCheckingView label="Verifying customer access..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -281,7 +323,7 @@ export default function MyOrdersScreen() {
         ListFooterComponent={
           loading && !refreshing ? (
             <ActivityIndicator size="small" color="#059669" style={{ marginVertical: 16 }} />
-          ) : null
+          ) : undefined
         }
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#059669']} />
@@ -304,7 +346,7 @@ export default function MyOrdersScreen() {
                 <Text style={styles.startShoppingText}>Start Shopping</Text>
               </TouchableOpacity>
             </View>
-          ) : null
+          ) : undefined
         }
       />
 
@@ -914,4 +956,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 });
+
 

@@ -10,9 +10,11 @@ import { RootState } from '../../store';
 import { getProductsByIdsApi } from '../../Utility/HomeProductsApi';
 import { updateCartItems } from '../../store/slices/cartSlice';
 import { useNavigation } from '@react-navigation/native';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../components/RoleGuard';
 
 const CartScreen = () => {
   const navigation = useNavigation<any>();
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer'], { allowGuest: true });
   const cartItems = useSelector((state: RootState) => state.cart.items);
   const [couponCode, setCouponCode] = useState('');
   const dispatch = useDispatch();
@@ -36,6 +38,14 @@ const CartScreen = () => {
 
     syncCart();
   }, []);
+
+  if (checking) {
+    return <RoleCheckingView label="Loading cart..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -74,7 +84,7 @@ const CartScreen = () => {
           </Text>
           <TouchableOpacity
             style={styles.shopNowBtn}
-            onPress={() => navigation.navigate('Home')}
+            onPress={() => navigation.navigate('Main')}
             activeOpacity={0.85}
           >
             <Text style={styles.shopNowBtnText}>Explore HyperMarket →</Text>

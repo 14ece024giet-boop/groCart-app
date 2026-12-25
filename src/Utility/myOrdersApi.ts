@@ -28,6 +28,12 @@ export interface Order {
   itemsSummary: string;
   deliveryAddress?: string;
   orderQRCode?: string;
+  checkoutBatchId?: string;
+  storeName?: string;
+  sectionName?: string;
+  riderName?: string;
+  riderPhone?: string;
+  deliveryPin?: string;
   items: OrderItemDto[];
 }
 

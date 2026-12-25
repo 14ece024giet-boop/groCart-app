@@ -3,5 +3,9 @@
   "compilerOptions": {
     "strict": true,
     "moduleResolution": "bundler"
-  }
+  },
+  "exclude": [
+    "GroCart_WebApp",
+    "node_modules"
+  ]
 }

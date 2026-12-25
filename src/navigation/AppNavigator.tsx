@@ -26,29 +26,42 @@ import EditProfileScreen from '../screens/Account/EditProfileScreen';
 import ManageAddressScreen from '../screens/Account/ManageAddressScreen';
 import SellerInventoryScreen from '../screens/Seller/SellerInventoryScreen';
 import SellerAddProductScreen from '../screens/Seller/SellerAddProductScreen';
+import SellerOrdersScreen from '../screens/Seller/SellerOrdersScreen';
+import RiderDashboardScreen from '../screens/Delivery/RiderDashboardScreen';
+import AdminMasterCatalogScreen from '../screens/Admin/AdminMasterCatalogScreen';
+import ServiceUnavailableScreen from '../screens/MainScreen/ServiceUnavailableScreen';
+import WalletScreen from '../screens/Wallet/WalletScreen';
 
 import { useDispatch } from 'react-redux';
 import { loadLocalCart, fetchAndHydrateServerCart } from '../store/slices/cartSlice';
 import { fetchAndHydrateServerWishlist } from '../store/slices/favoritesSlice';
 import { getAuthTokens } from '../Utility/tokenStorage';
+import { resolvePostLoginRoute } from '../Utility/userProfileApi';
+import { startOrderRealtime, stopOrderRealtime } from '../Utility/orderRealtimeClient';
 
 const Stack = createStackNavigator<RootStackParamList>();
 
 export default function AppNavigator() {
   const dispatch = useDispatch();
   const [initialRoute, setInitialRoute] = useState<keyof RootStackParamList | null>(null);
+  const [initialParams, setInitialParams] = useState<any>(undefined);
 
   useEffect(() => {
     async function checkAuthSession() {
       try {
         const tokens = await getAuthTokens();
         if (tokens?.accessToken) {
-          // 🚀 Authenticated User: Land directly on Main Home Screen
-          setInitialRoute('Main');
-          dispatch(loadLocalCart() as any);
-          dispatch(fetchAndHydrateServerCart() as any);
-          dispatch(fetchAndHydrateServerWishlist() as any);
+          startOrderRealtime();
+          const target = await resolvePostLoginRoute();
+          setInitialParams(target.params);
+          setInitialRoute(target.name);
+          if (target.name === 'Main') {
+            dispatch(loadLocalCart() as any);
+            dispatch(fetchAndHydrateServerCart() as any);
+            dispatch(fetchAndHydrateServerWishlist() as any);
+          }
         } else {
+          stopOrderRealtime();
           // 🔒 Unauthenticated: Show Welcome Screen
           setInitialRoute('Welcome');
         }
@@ -108,6 +121,11 @@ export default function AppNavigator() {
         <Stack.Screen name="TestQRScannerButtonScreen" component={TestQRScannerButtonScreen} />
         <Stack.Screen name="SellerInventory" component={SellerInventoryScreen} />
         <Stack.Screen name="SellerAddProduct" component={SellerAddProductScreen} />
+        <Stack.Screen name="SellerOrders" component={SellerOrdersScreen} />
+        <Stack.Screen name="RiderDashboard" component={RiderDashboardScreen} />
+        <Stack.Screen name="AdminMasterCatalog" component={AdminMasterCatalogScreen} />
+        <Stack.Screen name="Wallet" component={WalletScreen} />
+        <Stack.Screen name="ServiceUnavailable" component={ServiceUnavailableScreen} initialParams={initialRoute === 'ServiceUnavailable' ? initialParams : undefined} />
       </Stack.Navigator>
     </NavigationContainer>
   );

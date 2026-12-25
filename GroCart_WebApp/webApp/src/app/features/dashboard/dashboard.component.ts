@@ -18,7 +18,10 @@ import { RouterLink } from '@angular/router';
           <h3 style="font-size:24px;margin:8px 0 0 0;">1,602 Items</h3>
         </div>
       </div>
-      <a routerLink="/flash-sales" style="background:#10b981;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">? Open Flash Sale Manager</a>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <a routerLink="/flash-sales" style="background:#10b981;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">⚡ Open Flash Sale Manager</a>
+        <a routerLink="/seller-sections" style="background:#0f172a;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">🏷️ Seller Section Permissions</a>
+      </div>
     </div>
   `
 })

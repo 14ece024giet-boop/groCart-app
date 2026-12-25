@@ -6,6 +6,10 @@ import { ProductListItemDto } from "../types/ProductListItemDto";
 interface HomeProductsData {
   bestSellingItems: ProductListItemDto[];
   exclusiveItems: ProductListItemDto[];
+  dairyItems?: ProductListItemDto[];
+  snackItems?: ProductListItemDto[];
+  stapleItems?: ProductListItemDto[];
+  instantItems?: ProductListItemDto[];
 }
 
 export interface FrequentlyBoughtBundleData {

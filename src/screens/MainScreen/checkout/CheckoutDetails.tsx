@@ -16,28 +16,34 @@ import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../../store';
 import { RouteProp, useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { RootStackParamList } from '../../../navigation/navigation';
-import { createOrderApi } from '../../../Utility/orderService';
+import { CheckoutSummaryResponse, createOrderApi, getCheckoutSummaryApi } from '../../../Utility/orderService';
 import { getUserAddressApi, UserAddressDto } from '../../../Utility/userAddressApi';
 import { getDeliveryFeeConfigApi } from '../../../Utility/deliveryFeeApi';
+import { getMyWalletApi } from '../../../Utility/walletApi';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { clearCart } from '../../../store/slices/cartSlice';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../../components/RoleGuard';
 
 type CheckoutDetailsRouteProp = RouteProp<RootStackParamList, 'CheckoutDetails'>;
 type CheckoutScreenNavigationProp = StackNavigationProp<RootStackParamList, 'CheckoutDetails'>;
 
 type OrderPayload = {
   items: { productId: string; quantity: number }[];
-  deliveryType: 'COD';
+  deliveryType: 'COD' | 'Wallet';
   deliveryPointId: number;
   recipientName: string;
   roomNumber: string;
   additionalInfo: string;
+  pinCode?: string;
+  latitude?: number;
+  longitude?: number;
   couponCode?: string;
 };
 
 const CheckoutScreen = () => {
   const route = useRoute<CheckoutDetailsRouteProp>();
   const navigation = useNavigation<any>();
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer']);
   const dispatch = useDispatch();
 
   const cartItems = useSelector((state: RootState) => state.cart.items);
@@ -50,41 +56,67 @@ const CheckoutScreen = () => {
     freeDeliveryThreshold: 499,
     standardDeliveryFee: 20,
   });
+  const [serverSummary, setServerSummary] = useState<CheckoutSummaryResponse | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'Wallet'>('COD');
+  const [walletBalance, setWalletBalance] = useState<number>(0);
 
   const couponCode = route.params?.couponCode || '';
-  const deliveryType: 'COD' = 'COD';
+  const deliveryType = paymentMethod;
 
-  // Calculate prices
-  const subtotal = cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
-  const totalAfterDiscount = cartItems.reduce(
+  // Calculate prices (uses Option A server per-store summary once loaded)
+  const localSubtotal = cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+  const localAfterDiscount = cartItems.reduce(
     (acc, item) => acc + (item.discountPrice > 0 ? item.discountPrice : item.price) * item.quantity,
     0
   );
-  const discountAmount = subtotal - totalAfterDiscount;
-  const isFreeDelivery = totalAfterDiscount >= feeConfig.freeDeliveryThreshold;
-  const deliveryFee = isFreeDelivery ? 0 : feeConfig.standardDeliveryFee;
-  const grandTotal = totalAfterDiscount + deliveryFee;
+  const subtotal = serverSummary ? serverSummary.subtotal : localSubtotal;
+  const discountAmount = serverSummary ? serverSummary.discount : localSubtotal - localAfterDiscount;
+  const deliveryFee = serverSummary
+    ? serverSummary.deliveryFee
+    : (localAfterDiscount >= feeConfig.freeDeliveryThreshold ? 0 : feeConfig.standardDeliveryFee);
+  const isFreeDelivery = deliveryFee === 0;
+  const grandTotal = serverSummary ? serverSummary.grandTotal : localAfterDiscount + deliveryFee;
 
-  // Fetch fee config and saved profile delivery address
+  // Fetch fee config, saved address, and Option A per-store checkout summary
   const fetchAddressAndConfig = async () => {
     setIsLoadingAddress(true);
     try {
-      const [addressRes, configRes] = await Promise.all([
-        getUserAddressApi(),
-        getDeliveryFeeConfigApi(),
-      ]);
+      const itemPayload = cartItems.map((item) => ({
+        productId: String(item.id),
+        quantity: item.quantity,
+      }));
 
-      if (addressRes?.success && addressRes?.data) {
-        setUserAddress(addressRes.data);
-      } else {
-        setUserAddress(null);
+      const [addressRes, walletRes] = await Promise.all([
+        getUserAddressApi(),
+        getMyWalletApi().catch(() => null),
+      ]);
+      const loadedAddr = addressRes?.success && addressRes?.data ? addressRes.data : null;
+      setUserAddress(loadedAddr);
+      if (walletRes?.success && walletRes.data) {
+        setWalletBalance(walletRes.data.balance ?? 0);
       }
+
+      const [configRes, summaryRes] = await Promise.all([
+        getDeliveryFeeConfigApi(),
+        itemPayload.length > 0
+          ? getCheckoutSummaryApi(itemPayload, deliveryType, couponCode || undefined, loadedAddr ? {
+              deliveryPointId: loadedAddr.deliveryPointId,
+              pinCode: loadedAddr.pinCode,
+              latitude: loadedAddr.latitude,
+              longitude: loadedAddr.longitude,
+            } : undefined)
+          : Promise.resolve(null),
+      ]);
 
       if (configRes?.success && configRes?.data) {
         setFeeConfig({
           freeDeliveryThreshold: configRes.data.freeDeliveryThreshold || 499,
           standardDeliveryFee: configRes.data.standardDeliveryFee || 20,
         });
+      }
+
+      if (summaryRes?.success && summaryRes?.data) {
+        setServerSummary(summaryRes.data);
       }
     } catch (err: any) {
       console.error('Failed to load checkout config:', err.message);
@@ -109,10 +141,20 @@ const CheckoutScreen = () => {
     recipientName: userAddress?.userName || '',
     roomNumber: userAddress?.roomNumber || '',
     additionalInfo: additionalInfo.trim(),
+    ...(userAddress?.pinCode ? { pinCode: userAddress.pinCode } : {}),
+    ...(userAddress?.latitude !== undefined ? { latitude: userAddress.latitude } : {}),
+    ...(userAddress?.longitude !== undefined ? { longitude: userAddress.longitude } : {}),
     ...(couponCode ? { couponCode } : {}),
   });
 
   const handlePlaceOrder = async () => {
+    if (serverSummary && serverSummary.allStoresDeliverable === false) {
+      Alert.alert(
+        'Out of Service Area',
+        serverSummary.deliveryRestrictionMessage || 'One or more stores do not deliver to your selected locality or distance.'
+      );
+      return;
+    }
     if (!userAddress || !userAddress.deliveryPointId) {
       Alert.alert(
         'Delivery Location Required',
@@ -146,6 +188,8 @@ const CheckoutScreen = () => {
         dispatch(clearCart());
         navigation.replace('OrderConfirmation', {
           qrCodeUrl: result.data?.qrCodeUrl ?? result.data?.QRCodeUrl ?? '',
+          orders: result.data?.orders ?? [],
+          combinedTotalAmount: result.data?.combinedTotalAmount ?? grandTotal,
         });
       } else {
         Alert.alert('Order Failed', result.message || 'Something went wrong while placing your order.');
@@ -156,6 +200,14 @@ const CheckoutScreen = () => {
       setIsPlacingOrder(false);
     }
   };
+
+  if (checking) {
+    return <RoleCheckingView label="Verifying checkout access..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -210,7 +262,8 @@ const CheckoutScreen = () => {
               </View>
 
               <Text style={styles.deliveryPointName}>
-                {userAddress.deliveryPointAddress || 'JSW Vijayanagar Township - Sector 4'}
+                {userAddress.deliveryPointAddress || 'Township Delivery Point'}
+                {userAddress.pinCode ? ` • PIN ${userAddress.pinCode}` : ''}
               </Text>
 
               <View style={styles.infoRow}>
@@ -275,6 +328,69 @@ const CheckoutScreen = () => {
             ))}
           </View>
 
+          {/* Option A: Per-Store Delivery Breakdown (When items come from 1+ Stores/Sections) */}
+          {serverSummary?.storeBreakdowns && serverSummary.storeBreakdowns.length > 0 && (
+            <View style={{ marginBottom: 14 }}>
+              <Text style={styles.sectionHeading}>
+                Per-Store Delivery ({serverSummary.storeBreakdowns.length} {serverSummary.storeBreakdowns.length === 1 ? 'Order' : 'Separate Store Orders'})
+              </Text>
+              {serverSummary.storeBreakdowns.map((sb, i) => {
+                const blocked = sb.isDeliverable === false;
+                return (
+                  <View
+                    key={i}
+                    style={{
+                      backgroundColor: blocked ? '#FEF2F2' : '#FFFFFF',
+                      borderRadius: 10,
+                      padding: 12,
+                      marginBottom: 8,
+                      borderWidth: 1,
+                      borderColor: blocked ? '#FECACA' : '#E2E8F0',
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontWeight: '800', color: '#0F172A', fontSize: 13 }}>
+                        🏪 {sb.storeName} ({sb.sectionName})
+                      </Text>
+                      <Text
+                        style={{
+                          fontWeight: '800',
+                          fontSize: 13,
+                          color: blocked ? '#DC2626' : sb.deliveryFee === 0 ? '#059669' : '#0F172A',
+                        }}
+                      >
+                        {blocked ? 'OUT OF RANGE' : sb.deliveryFee === 0 ? 'FREE Delivery' : `+₹${sb.deliveryFee.toFixed(0)} Delivery`}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>
+                      {sb.itemCount} items • Subtotal ₹{sb.subtotal.toFixed(2)} • Store Total ₹{sb.storeTotal.toFixed(2)}
+                    </Text>
+                    {sb.distanceKm !== undefined && sb.distanceKm > 0 && (
+                      <Text style={{ fontSize: 11, color: '#0369A1', marginTop: 3, fontWeight: '600' }}>
+                        📍 {sb.distanceKm.toFixed(1)} km{sb.maxDeliveryRadiusKm ? ` / max ${sb.maxDeliveryRadiusKm} km` : ''}
+                        {!blocked && sb.extraDistanceFee && sb.extraDistanceFee > 0
+                          ? ` • Base ₹${(sb.baseDeliveryFee ?? 0).toFixed(0)} + Distance ₹${sb.extraDistanceFee.toFixed(0)}`
+                          : !blocked && sb.baseDistanceKm
+                            ? ` • Within ${sb.baseDistanceKm} km base zone`
+                            : ''}
+                      </Text>
+                    )}
+                    {blocked && sb.restrictionReason && (
+                      <Text style={{ fontSize: 11, color: '#B91C1C', marginTop: 4, fontWeight: '700' }}>
+                        🚫 {sb.restrictionReason}
+                      </Text>
+                    )}
+                    {!blocked && sb.freeDeliveryRemaining > 0 && (
+                      <Text style={{ fontSize: 11, color: '#D97706', marginTop: 2, fontWeight: '600' }}>
+                        Add ₹{sb.freeDeliveryRemaining.toFixed(0)} more at {sb.storeName} to waive base fee
+                      </Text>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
           {/* Financial Summary */}
           <Text style={styles.sectionHeading}>Payment Summary</Text>
           <View style={styles.summaryContainer}>
@@ -313,25 +429,73 @@ const CheckoutScreen = () => {
               <Text style={styles.totalValue}>₹{grandTotal.toFixed(2)}</Text>
             </View>
 
-            <View style={styles.codBadge}>
-              <Text style={styles.codBadgeText}>💵 Pay via Cash / UPI on Delivery</Text>
-            </View>
+            {(() => {
+              const hasEnoughWallet = walletBalance >= grandTotal;
+              return (
+                <View style={{ marginTop: 14, gap: 8 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#334155' }}>
+                    Choose Payment Method (Full COD or Full Wallet Only)
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setPaymentMethod('COD')}
+                    style={{
+                      padding: 12,
+                      borderRadius: 10,
+                      borderWidth: 1.5,
+                      borderColor: paymentMethod === 'COD' ? '#059669' : '#CBD5E1',
+                      backgroundColor: paymentMethod === 'COD' ? '#ECFDF5' : '#FFFFFF',
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
+                      {paymentMethod === 'COD' ? '● ' : '○ '}💵 Cash / UPI on Delivery (Full COD)
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    disabled={!hasEnoughWallet}
+                    onPress={() => setPaymentMethod('Wallet')}
+                    style={{
+                      padding: 12,
+                      borderRadius: 10,
+                      borderWidth: 1.5,
+                      borderColor: paymentMethod === 'Wallet' ? '#059669' : '#CBD5E1',
+                      backgroundColor: !hasEnoughWallet ? '#F8FAFC' : paymentMethod === 'Wallet' ? '#ECFDF5' : '#FFFFFF',
+                      opacity: hasEnoughWallet ? 1 : 0.6,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
+                      {paymentMethod === 'Wallet' ? '● ' : '○ '}💰 GroCart Wallet (Balance: ₹{walletBalance.toFixed(2)})
+                    </Text>
+                    {!hasEnoughWallet && (
+                      <Text style={{ fontSize: 11, color: '#DC2626', marginTop: 2, fontWeight: '600' }}>
+                        Need ₹{(grandTotal - walletBalance).toFixed(2)} more in wallet for full wallet payment
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              );
+            })()}
           </View>
         </ScrollView>
 
         {/* Sticky Place Order CTA Bar with Safe Insets */}
         <View style={styles.stickyCtaBar}>
           <TouchableOpacity
-            style={[styles.placeOrderButton, isPlacingOrder && { opacity: 0.7 }]}
+            style={[
+              styles.placeOrderButton,
+              (isPlacingOrder || serverSummary?.allStoresDeliverable === false) && { opacity: 0.5 },
+            ]}
             onPress={handlePlaceOrder}
-            disabled={isPlacingOrder}
+            disabled={isPlacingOrder || serverSummary?.allStoresDeliverable === false}
             activeOpacity={0.9}
           >
             {isPlacingOrder ? (
               <ActivityIndicator color="#FACC15" />
             ) : (
               <Text style={styles.placeOrderButtonText}>
-                PLACE ORDER • ₹{grandTotal.toFixed(2)}
+                {serverSummary?.allStoresDeliverable === false
+                  ? 'OUT OF DELIVERY SERVICE AREA'
+                  : `PLACE ORDER • ₹${grandTotal.toFixed(2)}`}
               </Text>
             )}
           </TouchableOpacity>

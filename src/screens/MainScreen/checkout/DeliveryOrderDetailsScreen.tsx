@@ -10,7 +10,7 @@ import {
   TextInput,
   TouchableOpacity,
 } from 'react-native';
-import { RouteProp, useRoute } from '@react-navigation/native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { RootStackParamList } from '../../../navigation/navigation';
 import {
   DeliveryOrderDetails,
@@ -20,9 +20,11 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import {
   cancelOrderApi,
+  completeDeliveryOrderApi,
   resendOrderOtpApi,
   verifyOrderOtpApi,
 } from '../../../Utility/DeliveryPointsApi';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../../components/RoleGuard';
 
 type DeliveryOrderDetailsRouteProp = RouteProp<
   RootStackParamList,
@@ -30,8 +32,10 @@ type DeliveryOrderDetailsRouteProp = RouteProp<
 >;
 
 const DeliveryOrderDetailsScreen = () => {
+  const navigation = useNavigation<any>();
   const route = useRoute<DeliveryOrderDetailsRouteProp>();
   const orderId = route.params.orderId;
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Rider']);
 
   const [orderDetails, setOrderDetails] = useState<DeliveryOrderDetails | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,11 +49,14 @@ const DeliveryOrderDetailsScreen = () => {
   const [isCancelling, setIsCancelling] = useState(false);
 
   useEffect(() => {
+    if (!authorized) return;
     const getOrderDetails = async () => {
+      setLoading(true);
       try {
         const response = await fetchDeliveryOrderDetails({ orderId });
         if (response.success && response.data) {
           setOrderDetails(response.data);
+          if (response.data.otpVerified) setOtpVerified(true);
         } else {
           Alert.alert('Error', response.message || 'Unable to fetch order details.');
         }
@@ -61,7 +68,7 @@ const DeliveryOrderDetailsScreen = () => {
     };
 
     getOrderDetails();
-  }, [orderId]);
+  }, [orderId, authorized]);
 
   // ⏲ Resend cooldown timer
   useEffect(() => {
@@ -126,12 +133,21 @@ const DeliveryOrderDetailsScreen = () => {
     const result = await uploadDeliveryPhoto({ orderId, photoUri });
 
     if (result.success) {
-      Alert.alert('Delivery Completed', 'Photo uploaded & delivery marked as completed.');
+      const doneRes = await completeDeliveryOrderApi(orderId, otp);
+      if (doneRes.success) {
+        Alert.alert(
+          'Delivery Completed',
+          doneRes.message || 'Photo uploaded & delivery marked Completed!',
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        );
+      } else {
+        Alert.alert('Completion Notice', doneRes.message || 'Photo uploaded, could not mark completed.');
+      }
     } else {
       Alert.alert('Upload Failed', result.message || 'Could not upload image.');
     }
-  } catch (error) {
-    Alert.alert('Error', 'Something went wrong during delivery submission.');
+  } catch (error: any) {
+    Alert.alert('Error', error?.response?.data?.message || 'Something went wrong during delivery submission.');
   } finally {
     setIsDelivering(false);
   }
@@ -150,8 +166,11 @@ const DeliveryOrderDetailsScreen = () => {
             try {
               const result = await cancelOrderApi({ orderId });
               if (result.success) {
-                Alert.alert('Order Cancelled', 'The order has been successfully cancelled.');
-                // Optionally navigate back or update UI
+                Alert.alert(
+                  'Order Cancelled',
+                  'The order has been successfully cancelled.',
+                  [{ text: 'OK', onPress: () => navigation.goBack() }]
+                );
               } else {
                 Alert.alert('Cancellation Failed', result.message || 'Could not cancel the order.');
               }
@@ -184,6 +203,14 @@ const DeliveryOrderDetailsScreen = () => {
     }
   };
 
+  if (checking) {
+    return <RoleCheckingView label="Verifying rider access..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Rider']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
+
   if (loading) {
     return (
       <View style={styles.centered}>
@@ -204,6 +231,9 @@ const DeliveryOrderDetailsScreen = () => {
 
   return (
     <ScrollView style={styles.container}>
+      <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginBottom: 8 }}>
+        <Text style={{ fontSize: 14, fontWeight: '700', color: '#034833' }}>← Back to Rider Hub</Text>
+      </TouchableOpacity>
       <Text style={styles.heading}>Order #{orderDetails.orderId}</Text>
       <Text>Status: {orderDetails.orderStatus}</Text>
       <Text>Placed on: {new Date(orderDetails.orderDate).toLocaleString()}</Text>
@@ -236,7 +266,7 @@ const DeliveryOrderDetailsScreen = () => {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Payment</Text>
         <Text>Type: {payment.deliveryType}</Text>
-        <Text>Amount to Collect: ${payment.amountToCollect.toFixed(2)}</Text>
+        <Text>Amount to Collect: ₹{payment.amountToCollect.toFixed(2)}</Text>
       </View>
 
       <View style={styles.section}>

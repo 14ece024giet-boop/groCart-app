@@ -2,6 +2,11 @@ export interface DeliveryPointDto {
   id: number;
   name: string;
   address: string;
+  pinCode?: string;
+  city?: string;
+  latitude?: number;
+  longitude?: number;
+  isActive?: boolean;
 }
 
 export interface UserAddressDto {
@@ -10,6 +15,10 @@ export interface UserAddressDto {
   roomNumber: string;
   deliveryPointId: number;
   deliveryPointAddress?: string;
+  pinCode?: string;
+  city?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface CreateUserAddressDto {
@@ -18,21 +27,29 @@ export interface CreateUserAddressDto {
   recipientName?: string;
   phoneNumber?: string;
   additionalInfo?: string;
+  pinCode?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 import apiClient from './apiClient';
 import { ApiResponse } from './apiConfig';
 
 /**
- * Fetch all system-defined allowed delivery points
+ * Fetch all system-defined allowed delivery points / localities
  */
-export const getAllDeliveryPointsApi = async (): Promise<ApiResponse<DeliveryPointDto[]>> => {
+export const getAllDeliveryPointsApi = async (options?: {
+  pinCode?: string;
+  includeInactive?: boolean;
+}): Promise<ApiResponse<DeliveryPointDto[]>> => {
   const endpoint = `/DeliveryPoint/get-all`;
   try {
-    const response = await apiClient.get<ApiResponse<DeliveryPointDto[]>>(endpoint);
+    const response = await apiClient.get<ApiResponse<DeliveryPointDto[]>>(endpoint, {
+      params: options,
+    });
     return response.data;
   } catch (error: any) {
-    console.error('Error fetching delivery points:', error);
+    console.warn('Notice fetching delivery points:', error?.message);
     throw error;
   }
 };
@@ -47,14 +64,15 @@ export const getUserAddressApi = async (): Promise<ApiResponse<UserAddressDto | 
     const response = await apiClient.post<ApiResponse<UserAddressDto>>(endpoint, null);
     return response.data;
   } catch (error: any) {
-    if (error?.response?.status === 404) {
+    const status = error?.response?.status;
+    if (status === 401 || status === 403 || status === 404) {
       return {
         success: true,
         message: 'No address configured yet',
         data: null,
       };
     }
-    console.warn('User address not configured or failed to fetch:', error?.message);
+    console.warn('Notice fetching user address:', error?.message);
     return {
       success: false,
       message: error?.response?.data?.message || 'Failed to fetch user address.',
@@ -79,4 +97,3 @@ export const saveUserAddressApi = async (
     throw error;
   }
 };
-

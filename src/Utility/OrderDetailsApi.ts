@@ -66,6 +66,7 @@ export interface DeliveryOrderDetails {
     amountToCollect: number;
   };
   qrCodeData: string;
+  otpVerified?: boolean;
 }
 
 // --- API Function ---

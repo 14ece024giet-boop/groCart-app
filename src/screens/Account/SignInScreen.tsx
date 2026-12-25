@@ -15,6 +15,8 @@ import {
 import { RootStackParamList } from '../../navigation/navigation';
 import { useNavigation } from '@react-navigation/native';
 import { sendOtpApi, verifyOtpApi } from '../../Utility/api';
+import { resolvePostLoginRoute } from '../../Utility/userProfileApi';
+import { startOrderRealtime } from '../../Utility/orderRealtimeClient';
 import { useDispatch } from 'react-redux';
 import { fetchAndHydrateServerCart, resetCartOnLogout } from '../../store/slices/cartSlice';
 import { fetchAndHydrateServerWishlist } from '../../store/slices/favoritesSlice';
@@ -30,7 +32,7 @@ const SignInScreen = () => {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
 
-  const inputs = useRef<Array<TextInput | null>>([]);
+  const inputs = useRef<Array<any>>([]);
   const navigation = useNavigation<NavigationProp>();
   const dispatch = useDispatch();
   const { showToast } = useToast();
@@ -50,10 +52,17 @@ const SignInScreen = () => {
         const response = await verifyOtpApi(phone, '000000');
         if (response.success) {
           showToast('Welcome back! Signed in successfully.', 'success');
-          dispatch(resetCartOnLogout());
-          dispatch(fetchAndHydrateServerCart() as any);
-          dispatch(fetchAndHydrateServerWishlist() as any);
-          navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
+          startOrderRealtime();
+          const target = await resolvePostLoginRoute();
+          if (target.name === 'Main') {
+            dispatch(resetCartOnLogout());
+            dispatch(fetchAndHydrateServerCart() as any);
+            dispatch(fetchAndHydrateServerWishlist() as any);
+          }
+          (navigation as any).reset({
+            index: 0,
+            routes: [{ name: target.name, ...(target.params ? { params: target.params } : {}) }],
+          });
         } else {
           showToast(response.message || 'Unable to log in', 'error');
         }
@@ -108,10 +117,17 @@ const SignInScreen = () => {
         const response = await verifyOtpApi(phone, enteredOtp);
         if (response.success) {
           showToast('OTP verified! Access granted.', 'success');
-          dispatch(resetCartOnLogout());
-          dispatch(fetchAndHydrateServerCart() as any);
-          dispatch(fetchAndHydrateServerWishlist() as any);
-          navigation.navigate('Main');
+          startOrderRealtime();
+          const target = await resolvePostLoginRoute();
+          if (target.name === 'Main') {
+            dispatch(resetCartOnLogout());
+            dispatch(fetchAndHydrateServerCart() as any);
+            dispatch(fetchAndHydrateServerWishlist() as any);
+          }
+          (navigation as any).reset({
+            index: 0,
+            routes: [{ name: target.name, ...(target.params ? { params: target.params } : {}) }],
+          });
         } else {
           showToast(response.message || 'Invalid OTP code', 'error');
         }
@@ -476,3 +492,4 @@ const styles = StyleSheet.create({
 });
 
 export default SignInScreen;
+

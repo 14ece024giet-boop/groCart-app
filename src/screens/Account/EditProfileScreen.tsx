@@ -45,8 +45,15 @@ export default function EditProfileScreen({ navigation }: Props) {
         } else {
           Alert.alert('Error', response.message || 'Could not load profile.');
         }
-      } catch (error) {
-        Alert.alert('Error', 'An unexpected error occurred.');
+      } catch (error: any) {
+        if (error?.response?.status === 401) {
+          Alert.alert('Sign In Required', 'Please sign in to view and edit your profile.', [
+            { text: 'Sign In', onPress: () => navigation.navigate('SignIn') },
+            { text: 'Cancel', style: 'cancel' }
+          ]);
+        } else {
+          Alert.alert('Error', 'An unexpected error occurred.');
+        }
       } finally {
         setLoading(false);
       }

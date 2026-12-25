@@ -17,7 +17,7 @@ type OrderConfirmationRouteProp = RouteProp<RootStackParamList, 'OrderConfirmati
 const OrderConfirmationScreen = () => {
   const route = useRoute<OrderConfirmationRouteProp>();
   const navigation = useNavigation<any>();
-  const { qrCodeUrl } = route.params || {};
+  const { qrCodeUrl, orders, combinedTotalAmount } = route.params || {};
 
   const handleGoHome = useCallback(() => {
     navigation.reset({
@@ -145,7 +145,35 @@ const OrderConfirmationScreen = () => {
           </View>
         </View>
 
+        {/* Split Store Orders Breakdown + Delivery PINs */}
+        {Array.isArray(orders) && orders.length > 0 && (
+          <View style={{ width: '100%', backgroundColor: '#FFFFFF', borderRadius: 14, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: '#E2E8F0' }}>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: '#0F172A', marginBottom: 8 }}>
+              📦 Created {orders.length} Store {orders.length === 1 ? 'Order' : 'Orders'} (1 Rider per OrderId)
+            </Text>
+            {orders.map((ord: any, idx: number) => (
+              <View key={idx} style={{ borderTopWidth: idx === 0 ? 0 : 1, borderTopColor: '#F1F5F9', paddingTop: idx === 0 ? 0 : 8, marginTop: idx === 0 ? 0 : 8 }}>
+                <Text style={{ fontWeight: '800', color: '#034833', fontSize: 13 }}>
+                  {ord.orderNumber} • {ord.storeName} ({ord.sectionName})
+                </Text>
+                <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                  Total: ₹{Number(ord.totalAmount || 0).toFixed(2)} • Delivery PIN:{' '}
+                  <Text style={{ fontWeight: '900', color: '#0F172A' }}>{ord.deliveryPin || 'Pending'}</Text>
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+
         {/* Primary Action Buttons */}
+        <TouchableOpacity
+          style={[styles.homeBtn, { backgroundColor: '#059669', marginBottom: 10 }]}
+          onPress={() => navigation.navigate('Orders')}
+          activeOpacity={0.9}
+        >
+          <Text style={styles.homeBtnText}>Track Orders &amp; Delivery PINs</Text>
+        </TouchableOpacity>
+
         <TouchableOpacity
           style={styles.homeBtn}
           onPress={handleGoHome}

@@ -34,22 +34,34 @@ const FlashDealsCard = ({ flashProducts = [] }: Props) => {
   const [badgeText, setBadgeText] = useState('⚡ FLASH SALE');
   const [claimedPercent, setClaimedPercent] = useState(88);
   const [apiItems, setApiItems] = useState<ProductListItemDto[]>([]);
+  const [isHidden, setIsHidden] = useState(false);
 
-  // Live countdown timer (2h 45m 30s)
-  const [timeLeft, setTimeLeft] = useState(2 * 3600 + 45 * 60 + 30);
+  // Real countdown timer synced to campaign EndTime
+  const [timeLeft, setTimeLeft] = useState(0);
 
   useEffect(() => {
     const fetchFlashSale = async () => {
       try {
         const res = await getActiveFlashSaleApi();
         if (res?.success && res?.data) {
+          if (res.data.flashSale === null) {
+            setIsHidden(true);
+            return;
+          }
+          setIsHidden(false);
           if (res.data.flashSale) {
             setSaleTitle(res.data.flashSale.title || 'Super Saver Deals');
             setBadgeText(res.data.flashSale.badgeText || '⚡ FLASH SALE');
             setClaimedPercent(res.data.flashSale.claimedPercentage || 88);
+            if (res.data.flashSale.endTime) {
+              const diffSec = Math.max(0, Math.floor((Date.parse(res.data.flashSale.endTime) - Date.now()) / 1000));
+              setTimeLeft(diffSec);
+            }
           }
           if (res.data.items && res.data.items.length > 0) {
             setApiItems(res.data.items);
+          } else {
+            setApiItems([]);
           }
         }
       } catch (err) {}
@@ -64,6 +76,8 @@ const FlashDealsCard = ({ flashProducts = [] }: Props) => {
     }, 1000);
     return () => clearInterval(interval);
   }, []);
+
+  if (isHidden) return null;
 
   const hours = Math.floor(timeLeft / 3600);
   const minutes = Math.floor((timeLeft % 3600) / 60);

@@ -14,6 +14,8 @@ import { StackNavigationProp } from '@react-navigation/stack';
 import { RootStackParamList } from '../../navigation/navigation';
 import MultiTaskButton from '../../components/Components/shared/MultiTaskButton';
 import { registerApi, sendOtpApi, verifyOtpApi } from '../../Utility/api';
+import { resolvePostLoginRoute } from '../../Utility/userProfileApi';
+import { startOrderRealtime } from '../../Utility/orderRealtimeClient';
 
 type NavigationProp = StackNavigationProp<RootStackParamList, 'OtpVerification'>;
 type OtpVerificationRouteProp = RouteProp<RootStackParamList, 'OtpVerification'>;
@@ -27,7 +29,7 @@ const OtpVerificationScreen = ({
   const [code, setCode] = useState(new Array(6).fill(''));
   const [timer, setTimer] = useState(60);
 
-  const inputs = useRef<Array<TextInput | null>>([]);
+  const inputs = useRef<Array<any>>([]);
   const { phoneNumber, userData } = route?.params || {};
   const phone = phoneNumber || userData?.PhoneNumber || '';
 
@@ -70,8 +72,13 @@ const OtpVerificationScreen = ({
       }
 
       if (response.success) {
+        startOrderRealtime();
         Alert.alert('Success', response.message || 'Verification successful!');
-        navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
+        const target = await resolvePostLoginRoute();
+        (navigation as any).reset({
+          index: 0,
+          routes: [{ name: target.name, ...(target.params ? { params: target.params } : {}) }],
+        });
       } else {
         Alert.alert('Failed', response.message || 'Invalid OTP or user data.');
       }
@@ -137,8 +144,8 @@ const OtpVerificationScreen = ({
         {code.map((digit, index) => (
           <TextInput
             key={`otp-input-${index}`}
-           ref={(el: TextInput | null) => {
-            inputs.current[index] = el;
+            ref={(el: any) => {
+              inputs.current[index] = el;
             }}
             style={styles.codeInput}
             value={digit}
@@ -245,3 +252,4 @@ const styles = StyleSheet.create({
 });
 
 export default OtpVerificationScreen;
+

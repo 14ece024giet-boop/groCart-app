@@ -10,6 +10,10 @@ export interface TimelineEvent {
 export interface OrderTimeline {
   orderId: string;
   currentStatus: string;
+  deliveryPin?: string;
+  storeName?: string;
+  riderName?: string;
+  riderPhone?: string;
   timeline: TimelineEvent[];
 }
 

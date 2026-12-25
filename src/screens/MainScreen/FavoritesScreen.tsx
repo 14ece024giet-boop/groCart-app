@@ -24,9 +24,11 @@ import BottomTabBar from './BottomTabNavigatorScreen/BottomTabBar';
 import { ProductListItemDto } from '../../types/ProductListItemDto';
 import { getHomeProductsApi } from '../../Utility/HomeProductsApi';
 import { resolveImageUrl } from '../../Utility/apiConfig';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../components/RoleGuard';
 
 export default function FavoritesScreen() {
   const navigation = useNavigation<any>();
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer'], { allowGuest: true });
   const dispatch = useDispatch<any>();
 
   // Persistent Redux Favorites State
@@ -149,6 +151,14 @@ export default function FavoritesScreen() {
     );
   };
 
+  if (checking) {
+    return <RoleCheckingView label="Loading favourites..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
+
   return (
     <SafeAreaView style={styles.screen}>
       {/* 📌 1. Amazon-Style FIXED TOP HEADER */}
@@ -185,7 +195,7 @@ export default function FavoritesScreen() {
           </Text>
           <TouchableOpacity
             style={styles.exploreBtn}
-            onPress={() => navigation.navigate('Home')}
+            onPress={() => navigation.navigate('Main')}
             activeOpacity={0.85}
           >
             <Text style={styles.exploreBtnText}>Explore HyperMarket →</Text>

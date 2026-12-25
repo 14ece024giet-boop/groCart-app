@@ -53,7 +53,11 @@ export function resolveImageUrl(rawUrl?: string | null): string {
     cleanUrl = cleanUrl.replace('http://grocart-api-uat.onrender.com', 'https://grocart-api-uat.onrender.com');
   }
 
-  const baseUrlHost = BASE_URL.replace('/api', '').replace('http://grocart-api-uat.onrender.com', 'https://grocart-api-uat.onrender.com');
+  const activeBaseUrl = getApiBaseUrl();
+  const baseUrlHost = activeBaseUrl
+    .replace(/\/api\/?$/, '')
+    .replace('http://grocart-api-uat.onrender.com', 'https://grocart-api-uat.onrender.com');
+
   const uploadsIdx = cleanUrl.indexOf('/uploads/');
   if (uploadsIdx >= 0) {
     return `${baseUrlHost}${cleanUrl.substring(uploadsIdx)}`;
@@ -68,7 +72,7 @@ export function resolveImageUrl(rawUrl?: string | null): string {
 export interface ApiResponse<T> {
   success: boolean;
   message: string;
-  data: T;
+  data?: T;
 }
 
 export const getAuthHeaders = async () => {

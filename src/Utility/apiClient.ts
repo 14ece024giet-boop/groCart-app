@@ -1,5 +1,5 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
-import { getAuthTokens } from './tokenStorage';
+import { getAuthTokens, clearAuthTokens } from './tokenStorage';
 import { BASE_URL, getApiBaseUrl } from './apiConfig';
 
 /**
@@ -104,6 +104,11 @@ apiClient.interceptors.response.use(
       }
     } else {
       // 4xx (400, 401, 404, 409) are expected business validations handled by the UI
+      if (status === 401 && error.config?.url && !error.config.url.includes('/auth/')) {
+        // Clear invalid/expired session
+        clearAuthTokens().catch(() => {});
+      }
+
       console.log(
         `⚠️ [API VALIDATION] [${correlationId}] ${error.config?.method?.toUpperCase()} ${error.config?.url} | Status: ${status} (${duration}ms) - ${errorData?.message || error.message}`
       );

@@ -1,6 +1,7 @@
 export interface ProductListItemDto {
   id: number;
   name: string;
+  title?: string;
   imageUrl: string;
   price: number;
   discountPrice: number;

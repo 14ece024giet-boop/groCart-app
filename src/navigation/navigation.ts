@@ -26,11 +26,20 @@ export type RootStackParamList = {
     }; // For registration flow
   };
   CheckoutDetails: { couponCode?: string };
-  OrderConfirmation: { qrCodeUrl: string };
+  OrderConfirmation: { qrCodeUrl: string; orders?: any[]; combinedTotalAmount?: number };
   DeliveryOrderDetails: { orderId: number };
   QRScanner: undefined;
   TestQRScannerButton: undefined;
   TestQRScannerButtonScreen: undefined;
   SellerInventory: undefined;
   SellerAddProduct: undefined;
+  SellerOrders: undefined;
+  RiderDashboard: undefined;
+  AdminMasterCatalog: undefined;
+  Wallet: undefined;
+  ServiceUnavailable: {
+    pinCode?: string;
+    localityName?: string;
+    message?: string;
+  } | undefined;
 };

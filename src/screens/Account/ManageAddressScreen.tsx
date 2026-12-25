@@ -22,15 +22,21 @@ import {
   DeliveryPointDto,
   UserAddressDto,
 } from '../../Utility/userAddressApi';
+import { checkServiceabilityApi } from '../../Utility/deliveryFeeApi';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../components/RoleGuard';
 
 export default function ManageAddressScreen() {
   const navigation = useNavigation();
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer']);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const [deliveryPoints, setDeliveryPoints] = useState<DeliveryPointDto[]>([]);
   const [selectedPointId, setSelectedPointId] = useState<number | null>(null);
   const [roomNumber, setRoomNumber] = useState('');
+  const [pinCode, setPinCode] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
   const [additionalInfo, setAdditionalInfo] = useState('');
   const [currentAddress, setCurrentAddress] = useState<UserAddressDto | null>(null);
 
@@ -39,8 +45,10 @@ export default function ManageAddressScreen() {
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    loadData();
-  }, []);
+    if (authorized) {
+      loadData();
+    }
+  }, [authorized]);
 
   const loadData = async () => {
     setLoading(true);
@@ -55,8 +63,12 @@ export default function ManageAddressScreen() {
         setCurrentAddress(addr);
         setSelectedPointId(addr.deliveryPointId);
         setRoomNumber(addr.roomNumber || '');
+        setPinCode(addr.pinCode || '');
+        if (addr.latitude != null) setLatitude(String(addr.latitude));
+        if (addr.longitude != null) setLongitude(String(addr.longitude));
       } else if (points.length > 0) {
         setSelectedPointId(points[0].id);
+        setPinCode(points[0].pinCode || '');
       }
     } catch (err: any) {
       console.error('Error loading address data:', err);
@@ -79,15 +91,52 @@ export default function ManageAddressScreen() {
 
     setSaving(true);
     try {
+      const parsedLat = latitude.trim() ? Number(latitude.trim()) : undefined;
+      const parsedLng = longitude.trim() ? Number(longitude.trim()) : undefined;
+      const finalPin = pinCode.trim() || selectedPoint?.pinCode || undefined;
+      const finalLat = Number.isFinite(parsedLat) ? parsedLat : selectedPoint?.latitude;
+      const finalLng = Number.isFinite(parsedLng) ? parsedLng : selectedPoint?.longitude;
+
       const response = await saveUserAddressApi({
         deliveryPointId: selectedPointId,
         roomNumber: roomNumber.trim(),
         additionalInfo: additionalInfo.trim(),
+        pinCode: finalPin,
+        latitude: finalLat,
+        longitude: finalLng,
       });
 
       if (response.success) {
-        Alert.alert('Address Saved', 'Township delivery location saved successfully!', [
-          { text: 'OK', onPress: () => navigation.goBack() },
+        try {
+          const srv = await checkServiceabilityApi({
+            deliveryPointId: selectedPointId,
+            pinCode: finalPin,
+            latitude: finalLat,
+            longitude: finalLng,
+          });
+          if (srv?.success && srv?.serviceable === false) {
+            (navigation as any).reset({
+              index: 0,
+              routes: [{
+                name: 'ServiceUnavailable',
+                params: {
+                  pinCode: finalPin,
+                  localityName: selectedPoint?.name,
+                  message: srv?.message,
+                },
+              }],
+            });
+            return;
+          }
+        } catch {
+          // Proceed normally if serviceability probe fails transiently
+        }
+
+        Alert.alert('Address Saved', 'Delivery location saved & verified serviceable!', [
+          {
+            text: 'OK',
+            onPress: () => (navigation as any).reset({ index: 0, routes: [{ name: 'Main' }] }),
+          },
         ]);
       } else {
         Alert.alert('Failed', response.message || 'Failed to save address.');
@@ -105,9 +154,19 @@ export default function ManageAddressScreen() {
     const q = searchQuery.toLowerCase();
     return (
       point.name.toLowerCase().includes(q) ||
-      (point.address && point.address.toLowerCase().includes(q))
+      (point.address && point.address.toLowerCase().includes(q)) ||
+      (point.pinCode && point.pinCode.toLowerCase().includes(q)) ||
+      (point.city && point.city.toLowerCase().includes(q))
     );
   });
+
+  if (checking) {
+    return <RoleCheckingView label="Verifying customer access..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
 
   if (loading) {
     return (
@@ -161,9 +220,13 @@ export default function ManageAddressScreen() {
             <View style={{ flex: 1 }}>
               {selectedPoint ? (
                 <>
-                  <Text style={styles.dropdownSelectedName}>{selectedPoint.name}</Text>
+                  <Text style={styles.dropdownSelectedName}>
+                    {selectedPoint.name} {selectedPoint.pinCode ? `• PIN ${selectedPoint.pinCode}` : ''}
+                  </Text>
                   {selectedPoint.address ? (
-                    <Text style={styles.dropdownSelectedAddress}>{selectedPoint.address}</Text>
+                    <Text style={styles.dropdownSelectedAddress}>
+                      {selectedPoint.city ? `${selectedPoint.city} — ` : ''}{selectedPoint.address}
+                    </Text>
                   ) : null}
                 </>
               ) : (
@@ -189,9 +252,45 @@ export default function ManageAddressScreen() {
             placeholderTextColor="#94A3B8"
           />
 
-          {/* Section 3: Delivery Notes */}
+          {/* Section 2b: PIN Code & Optional Coordinates */}
           <View style={[styles.sectionHeader, { marginTop: 20 }]}>
-            <Text style={styles.sectionTitle}>3. Delivery Instructions (Optional)</Text>
+            <Text style={styles.sectionTitle}>3. Area PIN Code & Optional Coordinates</Text>
+            <Text style={styles.sectionSubtitle}>
+              Auto-filled from locality; enter optional GPS coords if exact doorstep differs.
+            </Text>
+          </View>
+
+          <TextInput
+            style={styles.textInput}
+            placeholder="PIN Code (e.g. 583275)"
+            value={pinCode}
+            onChangeText={setPinCode}
+            keyboardType="numeric"
+            placeholderTextColor="#94A3B8"
+          />
+
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+            <TextInput
+              style={[styles.textInput, { flex: 1 }]}
+              placeholder={selectedPoint?.latitude != null ? `Lat (${selectedPoint.latitude})` : 'Latitude (opt)'}
+              value={latitude}
+              onChangeText={setLatitude}
+              keyboardType="numeric"
+              placeholderTextColor="#94A3B8"
+            />
+            <TextInput
+              style={[styles.textInput, { flex: 1 }]}
+              placeholder={selectedPoint?.longitude != null ? `Lng (${selectedPoint.longitude})` : 'Longitude (opt)'}
+              value={longitude}
+              onChangeText={setLongitude}
+              keyboardType="numeric"
+              placeholderTextColor="#94A3B8"
+            />
+          </View>
+
+          {/* Section 4: Delivery Notes */}
+          <View style={[styles.sectionHeader, { marginTop: 20 }]}>
+            <Text style={styles.sectionTitle}>4. Delivery Instructions (Optional)</Text>
           </View>
 
           <TextInput
@@ -269,6 +368,9 @@ export default function ManageAddressScreen() {
                       ]}
                       onPress={() => {
                         setSelectedPointId(item.id);
+                        if (item.pinCode) setPinCode(item.pinCode);
+                        if (item.latitude != null) setLatitude(String(item.latitude));
+                        if (item.longitude != null) setLongitude(String(item.longitude));
                         setIsDropdownOpen(false);
                       }}
                       activeOpacity={0.7}
@@ -280,7 +382,7 @@ export default function ManageAddressScreen() {
                             isSelected && styles.modalItemNameSelected,
                           ]}
                         >
-                          {item.name}
+                          {item.name} {item.pinCode ? `(${item.pinCode})` : ''}
                         </Text>
                         {item.address ? (
                           <Text style={styles.modalItemAddress}>{item.address}</Text>

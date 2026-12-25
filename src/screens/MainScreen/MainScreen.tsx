@@ -22,6 +22,10 @@ import BottomTabBar from './BottomTabNavigatorScreen/BottomTabBar';
 import { ProductListItemDto } from '../../types/ProductListItemDto';
 import { getHomeProductsApi } from '../../Utility/HomeProductsApi';
 import { getUserAddressApi, UserAddressDto } from '../../Utility/userAddressApi';
+import { checkMyAreaServiceabilityApi } from '../../Utility/deliveryFeeApi';
+import { getHomeRouteForRole, resolveCurrentPrimaryRole } from '../../Utility/userProfileApi';
+import { getAuthTokens } from '../../Utility/tokenStorage';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../components/RoleGuard';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
 
@@ -51,6 +55,7 @@ const FEATURED_BRANDS = [
 
 const MainScreen = () => {
   const navigation = useNavigation<NavigationProp>();
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer'], { allowGuest: true });
   const [bestSelling, setBestSelling] = useState<ProductListItemDto[]>([]);
   const [exclusive, setExclusive] = useState<ProductListItemDto[]>([]);
   const [dairy, setDairy] = useState<ProductListItemDto[]>([]);
@@ -90,12 +95,33 @@ const MainScreen = () => {
     fetchProducts();
   }, []);
 
-  // Refresh address on focus
+  // Refresh role guard, address, and check area serviceability on focus
   const fetchAddress = async () => {
     try {
-      const response = await getUserAddressApi();
+      const tokens = await getAuthTokens();
+      if (tokens?.accessToken) {
+        const currentRole = await resolveCurrentPrimaryRole();
+        if (currentRole !== 'Customer') {
+          (navigation as any).reset({ index: 0, routes: [{ name: getHomeRouteForRole(currentRole) }] });
+          return;
+        }
+      }
+
+      const [response, area] = await Promise.all([
+        getUserAddressApi(),
+        checkMyAreaServiceabilityApi(),
+      ]);
       if (response?.success && response?.data) {
         setUserAddress(response.data);
+      } else {
+        setUserAddress(null);
+      }
+      if (area.hasSavedAddress && area.serviceable === false) {
+        navigation.replace('ServiceUnavailable', {
+          pinCode: area.pinCode,
+          localityName: area.localityName,
+          message: area.message,
+        });
       }
     } catch (err) {}
   };
@@ -105,6 +131,14 @@ const MainScreen = () => {
       fetchAddress();
     }, [])
   );
+
+  if (checking) {
+    return <RoleCheckingView label="Loading..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -120,8 +154,12 @@ const MainScreen = () => {
             <Text style={styles.speedTag}>⚡ 10-15 MIN CAMPUS EXPRESS DELIVERY</Text>
             <View style={styles.addressRow}>
               <Text style={styles.addressText} numberOfLines={1}>
-                📍 {userAddress?.deliveryPointAddress || 'JSW Vijayanagar Township - Sector 4'}
-                {userAddress?.roomNumber ? ` (${userAddress.roomNumber})` : ' (Qtr B-202)'}
+                📍 {userAddress?.deliveryPointAddress || 'Set delivery locality & PIN'}
+                {userAddress?.roomNumber
+                  ? ` (${userAddress.roomNumber})`
+                  : userAddress?.pinCode
+                    ? ` (PIN ${userAddress.pinCode})`
+                    : ' (Tap to check area)'}
               </Text>
               <Text style={styles.downArrow}>▼</Text>
             </View>

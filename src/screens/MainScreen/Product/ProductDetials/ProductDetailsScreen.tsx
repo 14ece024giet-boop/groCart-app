@@ -26,10 +26,12 @@ import {
   getBestSellingProductsApi,
   getExclusiveProductsApi,
 } from '../../../../Utility/HomeProductsApi';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../../../components/RoleGuard';
 
 const ProductDetailsScreen = () => {
   const route = useRoute();
   const navigation = useNavigation<any>();
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer'], { allowGuest: true });
   const dispatch = useDispatch();
   const { showToast } = useToast();
 
@@ -107,6 +109,14 @@ const ProductDetailsScreen = () => {
       isFavorite ? 'info' : 'success'
     );
   };
+
+  if (checking) {
+    return <RoleCheckingView label="Loading product..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
 
   if (loading) {
     return (

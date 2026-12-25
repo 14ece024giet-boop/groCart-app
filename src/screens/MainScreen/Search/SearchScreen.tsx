@@ -17,11 +17,13 @@ import { addToCart, incrementQuantity, decrementQuantity } from '../../../store/
 import { getHomeProductsApi, searchProductsApi } from '../../../Utility/HomeProductsApi';
 import { ProductListItemDto } from '../../../types/ProductListItemDto';
 import BottomTabBar from '../BottomTabNavigatorScreen/BottomTabBar';
+import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../../components/RoleGuard';
 
 const POPULAR_SEARCHES = ['Milk', 'Bread', 'Maggi', 'Butter', 'Eggs', 'Chips', 'Atta', 'Rice'];
 
 export default function SearchScreen() {
   const navigation = useNavigation<any>();
+  const { checking, authorized, authenticated, userRoles, primaryRole } = useRoleAccess(['Customer'], { allowGuest: true });
   const dispatch = useDispatch();
   const [query, setQuery] = useState('');
   const [allProducts, setAllProducts] = useState<ProductListItemDto[]>([]);
@@ -87,6 +89,14 @@ export default function SearchScreen() {
   const handleSearch = (text: string) => {
     setQuery(text);
   };
+
+  if (checking) {
+    return <RoleCheckingView label="Loading search..." />;
+  }
+
+  if (!authorized) {
+    return <RestrictedAccessView requiredRoles={['Customer']} authenticated={authenticated} userRoles={userRoles} primaryRole={primaryRole} />;
+  }
 
   return (
     <SafeAreaView style={styles.container}>
