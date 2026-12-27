@@ -36,7 +36,7 @@ export function getApiBaseUrl(): string {
   }
 
   // 4. Default fallback to Live Cloud API for release builds
-  return 'https://grocart-api-uat.onrender.com/api';
+  return 'https://grocart-api.onrender.com/api';
 };
 
 export const BASE_URL = getApiBaseUrl();
@@ -49,14 +49,14 @@ export function resolveImageUrl(rawUrl?: string | null): string {
   }
   let cleanUrl = rawUrl;
   // Always force HTTPS on Render domains (mobile OS blocks plain HTTP)
-  if (cleanUrl.startsWith('http://grocart-api-uat.onrender.com')) {
-    cleanUrl = cleanUrl.replace('http://grocart-api-uat.onrender.com', 'https://grocart-api-uat.onrender.com');
+  if (cleanUrl.startsWith('http://grocart-api.onrender.com')) {
+    cleanUrl = cleanUrl.replace('http://grocart-api.onrender.com', 'https://grocart-api.onrender.com');
   }
 
   const activeBaseUrl = getApiBaseUrl();
   const baseUrlHost = activeBaseUrl
     .replace(/\/api\/?$/, '')
-    .replace('http://grocart-api-uat.onrender.com', 'https://grocart-api-uat.onrender.com');
+    .replace('http://grocart-api.onrender.com', 'https://grocart-api.onrender.com');
 
   const uploadsIdx = cleanUrl.indexOf('/uploads/');
   if (uploadsIdx >= 0) {
