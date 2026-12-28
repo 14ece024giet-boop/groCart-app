@@ -572,11 +572,22 @@ export default function SellerAddProductScreen() {
 
         const pLower = (d.productName || '').toLowerCase();
         const bLower = (d.brand || '').toLowerCase();
-        const rawUploadedFront = d.rawUploadedFrontImage
+        const serverRawFront = d.rawUploadedFrontImage
           ? resolveImageUrl(d.rawUploadedFrontImage)
-          : frontAsset.uri;
+          : '';
+        const isPermanentCdnRaw =
+          serverRawFront.includes('cloudinary.com') ||
+          serverRawFront.includes('.blob.core.windows.net');
+        const rawUploadedFront = isPermanentCdnRaw ? serverRawFront : frontAsset.uri;
 
         let finalImageUrl = d.frontImage ? resolveImageUrl(d.frontImage) : rawUploadedFront;
+        const isEphemeralServerUpload =
+          finalImageUrl.includes('/uploads/products/') &&
+          !finalImageUrl.includes('cloudinary.com') &&
+          !finalImageUrl.includes('.blob.core.windows.net');
+        if (isEphemeralServerUpload && finalImageUrl === serverRawFront) {
+          finalImageUrl = rawUploadedFront;
+        }
 
         // 🌟 Identical Professional Studio Packshot Fallback for Known Seed Assets
         if (pLower.includes('catch') && (pLower.includes('raita') || pLower.includes('sprinkler') || pLower.includes('masala'))) {
@@ -598,7 +609,10 @@ export default function SellerAddProductScreen() {
           )
         );
 
-        const hasServerStudioPackshot = normalizedSuggested.some((u) => u !== rawUploadedFront);
+        const hasServerStudioPackshot = normalizedSuggested.some((u) => {
+          if (!u || u === rawUploadedFront || u === serverRawFront || u.startsWith('file://')) return false;
+          return !u.includes('/uploads/products/') || u.includes('cloudinary.com') || u.includes('.blob.core.windows.net');
+        });
         if (!hasServerStudioPackshot && defaultSearchText) {
           updateProgress('Searching studio packshots on device...', 96);
           const phoneBingHits = await searchBingProductImagesFromPhone(defaultSearchText, d.brand, 5);
@@ -1549,6 +1563,16 @@ export default function SellerAddProductScreen() {
                           source={{ uri: resolveImageUrl(currentDisplayUri) }}
                           style={styles.showcaseHeroImage}
                           resizeMode="contain"
+                          onError={() => {
+                            if (
+                              selectedProduct &&
+                              rawUploadedUri &&
+                              selectedProduct.imageUrl !== rawUploadedUri
+                            ) {
+                              setSelectedProduct({ ...selectedProduct, imageUrl: rawUploadedUri });
+                              setShowcasePhotoTab('back');
+                            }
+                          }}
                         />
                       ) : (
                         <View style={styles.showcasePlaceholderBox}>

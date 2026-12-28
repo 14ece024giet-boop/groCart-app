@@ -72,12 +72,12 @@ function scoreCandidate(
     brandTokens.length === 0 || brandTokens.some((b) => haystack.includes(b));
 
   const requiredMatches = queryTokens.length <= 2 ? 1 : 2;
-  if (!brandMatched || matchedTokens < requiredMatches) {
+  if (matchedTokens < requiredMatches && !(brandMatched && matchedTokens >= 1)) {
     return 0;
   }
 
   let score = matchedTokens * 2;
-  if (brandMatched && brandTokens.length > 0) score += 2;
+  if (brandMatched && brandTokens.length > 0) score += 3;
   if (PREFERRED_INDIAN_RETAIL_DOMAINS.some((d) => imageUrl.toLowerCase().includes(d))) {
     score += 3;
   }
@@ -124,24 +124,21 @@ export function buildStudioSearchQuery(
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
-export async function searchBingProductImagesFromPhone(
+async function runSingleBingImageQuery(
   query: string,
-  brandHint?: string | null,
-  maxResults = 5,
+  brandHint: string | null | undefined,
+  maxResults: number,
 ): Promise<string[]> {
-  const cleanQuery = (query || '').trim();
-  if (!cleanQuery) return [];
-
-  const queryTokens = extractSignificantTokens(cleanQuery);
+  const queryTokens = extractSignificantTokens(query);
   if (queryTokens.length === 0) return [];
   const brandTokens = extractSignificantTokens(brandHint);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7500);
+  const timer = setTimeout(() => controller.abort(), 8000);
 
   try {
     const searchUrl =
-      `https://www.bing.com/images/search?q=${encodeURIComponent(`${cleanQuery} product india`)}` +
+      `https://www.bing.com/images/search?q=${encodeURIComponent(`${query} product india`)}` +
       '&form=HDRSC2&mkt=en-IN&setlang=en';
 
     const res = await fetch(searchUrl, {
@@ -151,7 +148,7 @@ export async function searchBingProductImagesFromPhone(
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-IN,en;q=0.9',
         'User-Agent':
-          'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       },
     });
 
@@ -175,11 +172,24 @@ export async function searchBingProductImagesFromPhone(
         const murl = typeof parsed?.murl === 'string' ? parsed.murl.trim() : '';
         const title = typeof parsed?.t === 'string' ? parsed.t.trim() : '';
         const score = scoreCandidate(murl, title, queryTokens, brandTokens);
-        if (score >= 4) {
+        if (score >= 2) {
           candidates.push({ url: murl, score });
         }
       } catch {
         // Ignore malformed card JSON metadata.
+      }
+    }
+
+    // Fallback extraction if Bing serves unescaped JSON snippets
+    if (candidates.length === 0) {
+      const rawUrlRegex = /"murl"\s*:\s*"(https?:\/\/[^"]+)"/gi;
+      let rawMatch: RegExpExecArray | null;
+      while ((rawMatch = rawUrlRegex.exec(html)) !== null) {
+        const rawUrl = rawMatch[1].replace(/\\\//g, '/').trim();
+        const score = scoreCandidate(rawUrl, '', queryTokens, brandTokens);
+        if (score >= 2) {
+          candidates.push({ url: rawUrl, score });
+        }
       }
     }
 
@@ -198,4 +208,25 @@ export async function searchBingProductImagesFromPhone(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function searchBingProductImagesFromPhone(
+  query: string,
+  brandHint?: string | null,
+  maxResults = 5,
+): Promise<string[]> {
+  const cleanQuery = (query || '').trim();
+  if (!cleanQuery) return [];
+
+  const firstPass = await runSingleBingImageQuery(cleanQuery, brandHint, maxResults);
+  if (firstPass.length > 0) return firstPass;
+
+  // Shorter query retry (brand + first 2 product tokens) when verbose flavor/weight text yields 0 cards
+  const tokens = extractSignificantTokens(cleanQuery);
+  if (tokens.length > 2) {
+    const shortQuery = tokens.slice(0, 3).join(' ');
+    return await runSingleBingImageQuery(shortQuery, brandHint, maxResults);
+  }
+
+  return [];
 }
