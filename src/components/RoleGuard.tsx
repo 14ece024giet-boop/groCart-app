@@ -48,6 +48,16 @@ export function useRoleAccess(
         let resolvedRoles = tokenRoles;
         let flags = deriveRoleFlags(tokenRoles, null);
 
+        // Unblock navigation immediately when JWT already contains role claims (< 5ms local check),
+        // then sync latest role state with /user/profile in the background.
+        if (tokenRoles.length > 0 && active) {
+          setAuthenticated(true);
+          setUserRoles(tokenRoles);
+          setPrimaryRole(flags.primaryRole);
+          setAuthorized(allowedRoles.includes(flags.primaryRole));
+          setChecking(false);
+        }
+
         try {
           const profileRes = await getUserProfileApi();
           if (profileRes?.success && profileRes.data) {

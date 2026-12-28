@@ -95,10 +95,12 @@ export default function SellerAddProductScreen() {
 
   useEffect(() => {
     if (!authorized) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     (async () => {
       try {
         const headers = await getAuthHeaders();
-        const res = await fetch(`${BASE_URL}/Section/my-allowed`, { headers });
+        const res = await fetch(`${BASE_URL}/Section/my-allowed`, { headers, signal: controller.signal });
         const json = await res.json();
         if (json?.success && json?.data) {
           setHasSellerProfile(json.data.hasSellerProfile !== false);
@@ -107,9 +109,14 @@ export default function SellerAddProductScreen() {
       } catch (e) {
         console.log('Notice loading allowed seller sections:', e);
       } finally {
+        clearTimeout(timer);
         setLoadingSections(false);
       }
     })();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [authorized]);
 
   // Packaging Photos Preview
@@ -900,20 +907,27 @@ export default function SellerAddProductScreen() {
             batchNumber: selectedProduct.batchNumber,
           };
 
-          const masterRes = await fetch(`${BASE_URL}/v2/product-identity/save-master`, {
-            method: 'POST',
-            headers: {
-              ...headers,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(masterPayload),
-          });
-          const masterJson = await masterRes.json();
-          if (masterJson?.masterProductId) {
-            resolvedMasterId = masterJson.masterProductId;
-          }
-          if (masterJson?.data?.imageUrl) {
-            savedMasterImageUrl = masterJson.data.imageUrl;
+          const masterController = new AbortController();
+          const masterTimer = setTimeout(() => masterController.abort(), 20000);
+          try {
+            const masterRes = await fetch(`${BASE_URL}/v2/product-identity/save-master`, {
+              method: 'POST',
+              headers: {
+                ...headers,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(masterPayload),
+              signal: masterController.signal,
+            });
+            const masterJson = await masterRes.json();
+            if (masterJson?.masterProductId) {
+              resolvedMasterId = masterJson.masterProductId;
+            }
+            if (masterJson?.data?.imageUrl) {
+              savedMasterImageUrl = masterJson.data.imageUrl;
+            }
+          } finally {
+            clearTimeout(masterTimer);
           }
         } catch (masterErr) {
           console.log('Notice: Auto-saving to master database caught:', masterErr);
@@ -941,14 +955,22 @@ export default function SellerAddProductScreen() {
         isNewPackSize,
       };
 
-      const response = await fetch(`${BASE_URL}/Product`, {
-        method: 'POST',
-        headers: {
-          ...headers,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
+      const saveController = new AbortController();
+      const saveTimer = setTimeout(() => saveController.abort(), 25000);
+      let response: Response;
+      try {
+        response = await fetch(`${BASE_URL}/Product`, {
+          method: 'POST',
+          headers: {
+            ...headers,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: saveController.signal,
+        });
+      } finally {
+        clearTimeout(saveTimer);
+      }
 
       const resJson = await response.json();
       if (resJson?.alreadyInStore && !resJson?.success && resJson?.productId) {
