@@ -23,6 +23,7 @@ import * as ImagePicker from 'expo-image-picker';
 import axios from 'axios';
 import { BASE_URL, getAuthHeaders, resolveImageUrl } from '../../Utility/apiConfig';
 import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../components/RoleGuard';
+import { buildStudioSearchQuery, searchBingProductImagesFromPhone } from '../../Services/phoneBingImageSearch';
 
 interface SelectedProductModel {
   name: string;
@@ -586,25 +587,31 @@ export default function SellerAddProductScreen() {
           finalImageUrl = resolveImageUrl('/uploads/products/parachute_pure_coconut_oil_600ml.jpg');
         }
 
+        const defaultSearchText = buildStudioSearchQuery(d.productName || '', d.brand, packSize);
+        setImageSearchQuery(defaultSearchText);
+
         const rawSuggested: string[] = Array.isArray(d.suggestedImages) ? d.suggestedImages : [];
-        const normalizedSuggested = Array.from(
+        let normalizedSuggested = Array.from(
           new Set(
             [finalImageUrl, ...rawSuggested.map((u) => resolveImageUrl(u))]
               .filter((u): u is string => Boolean(u))
           )
         );
 
+        const hasServerStudioPackshot = normalizedSuggested.some((u) => u !== rawUploadedFront);
+        if (!hasServerStudioPackshot && defaultSearchText) {
+          updateProgress('Searching studio packshots on device...', 96);
+          const phoneBingHits = await searchBingProductImagesFromPhone(defaultSearchText, d.brand, 5);
+          if (phoneBingHits.length > 0) {
+            finalImageUrl = phoneBingHits[0];
+            normalizedSuggested = Array.from(new Set([...phoneBingHits, ...normalizedSuggested]));
+          }
+        }
+
         // If AI extracted a physical barcode from the package back panel, resolve it
         const resolvedBarcode = (d.barcode && !d.barcode.startsWith('PACK') && d.barcode.replace(/[^0-9]/g, '').length >= 6)
           ? d.barcode
           : barcode;
-
-        const defaultSearchText = [
-          d.brand && d.brand !== 'Generic' && !(d.productName || '').toLowerCase().includes((d.brand || '').toLowerCase()) ? d.brand : '',
-          d.productName || '',
-          packSize && packSize !== '1 Unit' ? packSize : '',
-        ].filter(Boolean).join(' ').trim();
-        setImageSearchQuery(defaultSearchText);
 
         const extractedModel: SelectedProductModel = {
           name: d.productName,
@@ -786,15 +793,26 @@ export default function SellerAddProductScreen() {
 
     setIsSearchingImages(true);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(
-        `${BASE_URL}/v2/product-identity/search-images?query=${encodeURIComponent(queryToRun)}`,
-        { headers }
-      );
-      const json = await res.json();
-      const foundList: string[] = Array.isArray(json?.images)
-        ? json.images.map((u: string) => resolveImageUrl(u)).filter(Boolean)
-        : [];
+      let foundList: string[] = [];
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch(
+          `${BASE_URL}/v2/product-identity/search-images?query=${encodeURIComponent(queryToRun)}`,
+          { headers }
+        );
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json?.images)) {
+            foundList = json.images.map((u: string) => resolveImageUrl(u)).filter(Boolean);
+          }
+        }
+      } catch {
+        // Fall through to phone-side Bing image search below.
+      }
+
+      if (foundList.length === 0) {
+        foundList = await searchBingProductImagesFromPhone(queryToRun, selectedProduct?.brandName, 6);
+      }
 
       if (foundList.length > 0 && selectedProduct) {
         const merged = Array.from(new Set([...foundList, ...(selectedProduct.suggestedImages || [])]));
@@ -845,6 +863,7 @@ export default function SellerAddProductScreen() {
 
       // Step 5: Always commit/update Master DB with barcode & studio packshot so future scans are instant
       let resolvedMasterId = selectedProduct.masterProductId;
+      let savedMasterImageUrl = selectedProduct.imageUrl || '';
       if (selectedProduct.barcode || selectedProduct.name) {
         try {
           const masterPayload = {
@@ -879,6 +898,9 @@ export default function SellerAddProductScreen() {
           if (masterJson?.masterProductId) {
             resolvedMasterId = masterJson.masterProductId;
           }
+          if (masterJson?.data?.imageUrl) {
+            savedMasterImageUrl = masterJson.data.imageUrl;
+          }
         } catch (masterErr) {
           console.log('Notice: Auto-saving to master database caught:', masterErr);
         }
@@ -896,7 +918,7 @@ export default function SellerAddProductScreen() {
         categoryName: selectedProduct.categoryName || 'General Grocery',
         sectionId: selectedProduct.sectionId ?? allowedSections[0]?.id,
         sectionName: selectedProduct.sectionName ?? allowedSections[0]?.name,
-        imageUrl: selectedProduct.imageUrl || '',
+        imageUrl: savedMasterImageUrl,
         barcode: selectedProduct.barcode,
         masterProductId: resolvedMasterId,
         batchNumber: selectedProduct.batchNumber,
