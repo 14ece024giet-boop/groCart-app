@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,7 @@ import {
   StatusBar,
   Platform,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BASE_URL, getAuthHeaders, resolveImageUrl } from '../../Utility/apiConfig';
 import { RestrictedAccessView, RoleCheckingView, useRoleAccess } from '../../components/RoleGuard';
@@ -38,21 +38,19 @@ export default function SellerInventoryScreen() {
   const [allowedSectionNames, setAllowedSectionNames] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const hasLoadedOnceRef = useRef(false);
 
-  useEffect(() => {
-    if (authorized) {
-      fetchSellerProducts();
-    }
-  }, [authorized]);
-
-  const fetchSellerProducts = async () => {
-    setIsLoading(true);
+  const fetchSellerProducts = useCallback(async (opts?: { silent?: boolean }) => {
+    const showFullLoader = !opts?.silent && !hasLoadedOnceRef.current;
+    if (showFullLoader) setIsLoading(true);
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(`${BASE_URL}/seller/inventory/my-products`, { headers });
       const data = await res.json();
       if (data && data.success && Array.isArray(data.data)) {
         setProducts(data.data);
+        hasLoadedOnceRef.current = true;
         if (Array.isArray(data.allowedSections)) {
           setAllowedSectionNames(data.allowedSections.map((s: any) => s.name));
         }
@@ -61,8 +59,17 @@ export default function SellerInventoryScreen() {
       console.log('Error fetching products:', e);
     } finally {
       setIsLoading(false);
+      setIsRefreshing(false);
     }
-  };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (authorized) {
+        fetchSellerProducts({ silent: hasLoadedOnceRef.current });
+      }
+    }, [authorized, fetchSellerProducts])
+  );
 
   const toggleStock = async (productId: number, currentStock: number) => {
     const newStock = currentStock > 0 ? 0 : 50;
@@ -175,6 +182,11 @@ export default function SellerInventoryScreen() {
           data={filtered}
           keyExtractor={(item) => item.id.toString()}
           contentContainerStyle={[styles.list, { paddingBottom: 100 }]}
+          refreshing={isRefreshing}
+          onRefresh={() => {
+            setIsRefreshing(true);
+            fetchSellerProducts({ silent: true });
+          }}
           ListEmptyComponent={
             <View style={{ alignItems: 'center', marginTop: 40 }}>
               <Text style={{ fontSize: 32 }}>📦</Text>
