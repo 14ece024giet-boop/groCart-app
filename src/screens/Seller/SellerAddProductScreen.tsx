@@ -677,6 +677,9 @@ export default function SellerAddProductScreen() {
           setPrice(d.mrp.toString());
           // Set default selling price to printed MRP - seller decides final price
           setDiscountPrice(d.mrp.toString());
+        } else {
+          setPrice('');
+          setDiscountPrice('');
         }
 
         // If already in this seller's store (caught via barcode OR Brand+Name+Size), open Restock & Update modal
@@ -690,6 +693,8 @@ export default function SellerAddProductScreen() {
       } else {
         const errorDetail = json?.message || (json?.data && !json.data.productName ? 'AI could not read the product name from the image. Ensure the packaging text is sharp, well-lit, and facing the camera.' : 'Could not auto-extract fields.');
         console.warn('[AI Mobile Flow] Extraction failed or incomplete:', errorDetail, json);
+        setPrice('');
+        setDiscountPrice('');
         selectProduct({
           name: '',
           brandName: '',
@@ -702,10 +707,12 @@ export default function SellerAddProductScreen() {
           source: 'Manual Photo Entry',
           reviewRequired: true,
         });
-        Alert.alert('AI Extraction Notice', `${errorDetail}\n\nPlease fill in the details manually or retake a sharper photo.`);
+        Alert.alert('AI Extraction Notice', `${errorDetail}\n\nPlease fill in the details and Printed MRP manually or retake a sharper photo.`);
       }
     } catch (e: any) {
       console.error('[AI Mobile Flow Error]', e);
+      setPrice('');
+      setDiscountPrice('');
       selectProduct({
         name: '',
         brandName: '',
@@ -718,7 +725,7 @@ export default function SellerAddProductScreen() {
         source: 'Manual Photo Entry',
         reviewRequired: true,
       });
-      Alert.alert('AI Service Notice', `Unable to extract details from AI: ${e?.message || 'Network error'}. Please fill in product details manually.`);
+      Alert.alert('AI Service Notice', `Unable to extract details from AI: ${e?.message || 'Network error'}. Please fill in product details and Printed MRP manually.`);
     } finally {
       setIsAiScanning(false);
       setScanStep('');
@@ -1703,122 +1710,159 @@ export default function SellerAddProductScreen() {
                 </View>
               </View>
 
-              {/* Product Title */}
-              <Text style={styles.showcaseProductTitle}>{selectedProduct?.name}</Text>
+              {/* Editable Product Title in Showcase */}
+              <TextInput
+                style={[styles.showcaseProductTitle, { borderBottomWidth: 1, borderBottomColor: '#E2E8F0', paddingBottom: 4, marginBottom: 6 }]}
+                value={selectedProduct?.name || ''}
+                onChangeText={(t) => {
+                  if (selectedProduct) setSelectedProduct({ ...selectedProduct, name: t });
+                }}
+                placeholder="Enter Product Name *"
+                placeholderTextColor="#94A3B8"
+              />
 
-              {/* Badges Row */}
-              <View style={styles.showcasePillRow}>
-                {selectedProduct?.brandName ? (
-                  <View style={styles.showcaseBrandPill}>
-                    <Text style={styles.showcaseBrandPillText}>🏢 {selectedProduct.brandName}</Text>
-                  </View>
-                ) : null}
-
-                {selectedProduct?.categoryName ? (
-                  <View style={styles.showcaseCategoryPill}>
-                    <Text style={styles.showcaseCategoryPillText}>📁 {selectedProduct.categoryName}</Text>
-                  </View>
-                ) : null}
-
-                {selectedProduct?.unitSize ? (
-                  <View style={styles.showcasePackPill}>
-                    <Text style={styles.showcasePackPillText}>⚖️ {selectedProduct.unitSize}</Text>
-                  </View>
-                ) : null}
+              {/* Editable Brand & Pack Size Row */}
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                <TextInput
+                  style={{ flex: 1, backgroundColor: '#EEF2FF', color: '#3730A3', fontSize: 12, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 }}
+                  value={selectedProduct?.brandName || ''}
+                  onChangeText={(t) => {
+                    if (selectedProduct) setSelectedProduct({ ...selectedProduct, brandName: t });
+                  }}
+                  placeholder="Brand"
+                  placeholderTextColor="#6366F1"
+                />
+                <TextInput
+                  style={{ flex: 1, backgroundColor: '#FEF3C7', color: '#92400E', fontSize: 12, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 }}
+                  value={selectedProduct?.unitSize || ''}
+                  onChangeText={(t) => {
+                    if (selectedProduct) setSelectedProduct({ ...selectedProduct, unitSize: t });
+                  }}
+                  placeholder="Pack Size (e.g. 200 g)"
+                  placeholderTextColor="#B45309"
+                />
               </View>
 
               {/* Interactive Seller Pricing Card */}
               <View style={styles.showcasePricingBox}>
                 <View style={styles.showcasePricingHeaderRow}>
-                  <Text style={styles.showcasePricingBoxTitle}>💰 Set Your Selling Price</Text>
-                  <Text style={styles.showcasePricingBoxSub}>Seller decides final price</Text>
+                  <Text style={styles.showcasePricingBoxTitle}>💰 Printed MRP &amp; Selling Price</Text>
+                  <Text style={styles.showcasePricingBoxSub}>Tap either field to edit</Text>
                 </View>
 
-                <View style={styles.showcasePricingInputsRow}>
-                  <View style={styles.showcaseMrpCol}>
-                    <Text style={styles.showcaseInputLabel}>Printed MRP</Text>
-                    <View style={styles.showcaseMrpDisplay}>
-                      <Text style={styles.showcaseMrpValue}>
-                        {selectedProduct?.mrp ? `₹${selectedProduct.mrp}` : (price ? `₹${price}` : '₹0')}
-                      </Text>
-                    </View>
-                  </View>
+                {(() => {
+                  const mrpStr = price || (selectedProduct?.mrp ? selectedProduct.mrp.toString() : '');
+                  const effectiveMrp = parseFloat(mrpStr) || 0;
+                  return (
+                    <>
+                      <View style={styles.showcasePricingInputsRow}>
+                        <View style={styles.showcaseMrpCol}>
+                          <Text style={styles.showcaseInputLabel}>Printed MRP (₹) *</Text>
+                          <View style={[styles.showcasePriceInputWrap, { borderColor: '#64748B', borderWidth: 1.5 }]}>
+                            <Text style={[styles.showcaseRupeePrefix, { color: '#475569' }]}>₹</Text>
+                            <TextInput
+                              style={styles.showcasePriceInput}
+                              value={mrpStr}
+                              onChangeText={(val) => {
+                                const cleanVal = val.replace(/[^0-9.]/g, '');
+                                const prevMrpStr = price || (selectedProduct?.mrp ? selectedProduct.mrp.toString() : '');
+                                setPrice(cleanVal);
+                                if (!discountPrice || discountPrice === prevMrpStr) {
+                                  setDiscountPrice(cleanVal);
+                                }
+                                if (selectedProduct) {
+                                  const parsed = parseFloat(cleanVal);
+                                  setSelectedProduct({
+                                    ...selectedProduct,
+                                    mrp: !isNaN(parsed) && parsed > 0 ? parsed : undefined,
+                                  });
+                                }
+                              }}
+                              keyboardType="numeric"
+                              placeholder="Enter MRP"
+                              placeholderTextColor="#94A3B8"
+                            />
+                          </View>
+                        </View>
 
-                  <View style={styles.showcaseSellingPriceCol}>
-                    <Text style={styles.showcaseInputLabel}>Your Selling Price (₹) *</Text>
-                    <View style={styles.showcasePriceInputWrap}>
-                      <Text style={styles.showcaseRupeePrefix}>₹</Text>
-                      <TextInput
-                        style={styles.showcasePriceInput}
-                        value={discountPrice || price}
-                        onChangeText={(val) => {
-                          const cleanVal = val.replace(/[^0-9.]/g, '');
-                          setDiscountPrice(cleanVal);
-                          if (!price && cleanVal) setPrice(cleanVal);
-                        }}
-                        keyboardType="numeric"
-                        placeholder="e.g. 320"
-                        placeholderTextColor="#94A3B8"
-                      />
-                    </View>
-                  </View>
-                </View>
+                        <View style={styles.showcaseSellingPriceCol}>
+                          <Text style={styles.showcaseInputLabel}>Your Selling Price (₹) *</Text>
+                          <View style={styles.showcasePriceInputWrap}>
+                            <Text style={styles.showcaseRupeePrefix}>₹</Text>
+                            <TextInput
+                              style={styles.showcasePriceInput}
+                              value={discountPrice || price}
+                              onChangeText={(val) => {
+                                const cleanVal = val.replace(/[^0-9.]/g, '');
+                                setDiscountPrice(cleanVal);
+                                if (!price && cleanVal) setPrice(cleanVal);
+                              }}
+                              keyboardType="numeric"
+                              placeholder="e.g. 320"
+                              placeholderTextColor="#94A3B8"
+                            />
+                          </View>
+                        </View>
+                      </View>
 
-                {/* Quick 1-Tap Percentage Shortcuts */}
-                {Boolean(selectedProduct?.mrp && selectedProduct.mrp > 0) && (
-                  <View style={styles.priceShortcutsRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.priceShortcutBtn,
-                        (discountPrice === selectedProduct?.mrp?.toString() || (!discountPrice && price === selectedProduct?.mrp?.toString())) && styles.priceShortcutBtnActive,
-                      ]}
-                      onPress={() => setDiscountPrice(selectedProduct!.mrp!.toString())}
-                    >
-                      <Text
-                        style={[
-                          styles.priceShortcutText,
-                          (discountPrice === selectedProduct?.mrp?.toString() || (!discountPrice && price === selectedProduct?.mrp?.toString())) && styles.priceShortcutTextActive,
-                        ]}
-                      >
-                        Full MRP (₹{selectedProduct?.mrp})
-                      </Text>
-                    </TouchableOpacity>
+                      {/* Quick 1-Tap Percentage Shortcuts */}
+                      {effectiveMrp > 0 && (
+                        <View style={styles.priceShortcutsRow}>
+                          <TouchableOpacity
+                            style={[
+                              styles.priceShortcutBtn,
+                              (discountPrice === mrpStr || !discountPrice) && styles.priceShortcutBtnActive,
+                            ]}
+                            onPress={() => setDiscountPrice(mrpStr)}
+                          >
+                            <Text
+                              style={[
+                                styles.priceShortcutText,
+                                (discountPrice === mrpStr || !discountPrice) && styles.priceShortcutTextActive,
+                              ]}
+                            >
+                              Full MRP (₹{effectiveMrp})
+                            </Text>
+                          </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={[
-                        styles.priceShortcutBtn,
-                        discountPrice === Math.round(selectedProduct!.mrp! * 0.95).toString() && styles.priceShortcutBtnActive,
-                      ]}
-                      onPress={() => setDiscountPrice(Math.round(selectedProduct!.mrp! * 0.95).toString())}
-                    >
-                      <Text
-                        style={[
-                          styles.priceShortcutText,
-                          discountPrice === Math.round(selectedProduct!.mrp! * 0.95).toString() && styles.priceShortcutTextActive,
-                        ]}
-                      >
-                        5% Off (₹{Math.round(selectedProduct!.mrp! * 0.95)})
-                      </Text>
-                    </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[
+                              styles.priceShortcutBtn,
+                              discountPrice === Math.round(effectiveMrp * 0.95).toString() && styles.priceShortcutBtnActive,
+                            ]}
+                            onPress={() => setDiscountPrice(Math.round(effectiveMrp * 0.95).toString())}
+                          >
+                            <Text
+                              style={[
+                                styles.priceShortcutText,
+                                discountPrice === Math.round(effectiveMrp * 0.95).toString() && styles.priceShortcutTextActive,
+                              ]}
+                            >
+                              5% Off (₹{Math.round(effectiveMrp * 0.95)})
+                            </Text>
+                          </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={[
-                        styles.priceShortcutBtn,
-                        discountPrice === Math.round(selectedProduct!.mrp! * 0.90).toString() && styles.priceShortcutBtnActive,
-                      ]}
-                      onPress={() => setDiscountPrice(Math.round(selectedProduct!.mrp! * 0.90).toString())}
-                    >
-                      <Text
-                        style={[
-                          styles.priceShortcutText,
-                          discountPrice === Math.round(selectedProduct!.mrp! * 0.90).toString() && styles.priceShortcutTextActive,
-                        ]}
-                      >
-                        10% Off (₹{Math.round(selectedProduct!.mrp! * 0.90)})
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
+                          <TouchableOpacity
+                            style={[
+                              styles.priceShortcutBtn,
+                              discountPrice === Math.round(effectiveMrp * 0.90).toString() && styles.priceShortcutBtnActive,
+                            ]}
+                            onPress={() => setDiscountPrice(Math.round(effectiveMrp * 0.90).toString())}
+                          >
+                            <Text
+                              style={[
+                                styles.priceShortcutText,
+                                discountPrice === Math.round(effectiveMrp * 0.90).toString() && styles.priceShortcutTextActive,
+                              ]}
+                            >
+                              10% Off (₹{Math.round(effectiveMrp * 0.90)})
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </>
+                  );
+                })()}
               </View>
 
               {/* Packaging Facts Breakdown */}
