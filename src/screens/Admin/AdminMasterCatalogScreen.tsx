@@ -650,7 +650,7 @@ export default function AdminMasterCatalogScreen({ navigation }: Props) {
                 </View>
                 <View style={styles.sourceBadge}>
                   <Text style={styles.sourceBadgeText}>
-                    {currentStagedItem.source || '⚡ Auto-Cascade (BWG/OFF/AI)'}
+                    {currentStagedItem.source || '⚡ Auto-Cascade (Catalog + AI)'}
                   </Text>
                 </View>
               </View>
